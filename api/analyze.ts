@@ -36,20 +36,21 @@ function extractPropertyData(html: string, url: string) {
   const isInfoCasas = url.includes('infocasas');
   const isML = url.includes('mercadolibre');
 
-  // Extracción básica por patrones comunes
   const priceMatch = html.match(/U\$S\s*([\d.]+)/i) || html.match(/USD\s*([\d.]+)/i) || html.match(/([\d.]+)\s*USD/i);
   const areaMatch = html.match(/(\d+)\s*m²/i) || html.match(/(\d+)\s*m2/i);
   const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
   const locationMatch = html.match(/Lezica|Pocitos|Cordón|Centro|Villa Colón|Malvín|Buceo|Parque Rodó|Tres Cruces|Aguada|Barrio Sur|Ciudad Vieja|Palermo|Punta Carretas|Carrasco|Pocitos Nuevo/i);
+  const imageMatch = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)
+    || html.match(/<img[^>]+src=["'](https?:\/\/[^"']+\.(?:jpg|jpeg|png|webp)[^"']*)["']/i);
 
   const price = priceMatch ? parseFloat(priceMatch[1].replace(/\./g, '')) : null;
   const area = areaMatch ? parseInt(areaMatch[1], 10) : null;
   const title = titleMatch ? titleMatch[1].replace(/\s+/g, ' ').trim() : 'Propiedad';
   const neighborhood = locationMatch ? locationMatch[0] : 'Montevideo';
+  const image = imageMatch ? imageMatch[1] : null;
 
   const pricePerM2 = price && area ? Math.round(price / area) : null;
 
-  // Promedios aproximados por zona (USD/m²) — datos de mercado Uruguay 2025-2026
   const zoneAverages: Record<string, number> = {
     'Pocitos': 4200,
     'Punta Carretas': 4500,
@@ -82,6 +83,13 @@ function extractPropertyData(html: string, url: string) {
     }
   }
 
+  // Comparables de ejemplo cercanos a la zona (serán reales en próxima etapa)
+  const comparables = [
+    { title: 'Apartamento similar en la zona', price: Math.round((price || 100000) * 0.92), area: area || 50, pricePerM2: zoneAvg - 150 },
+    { title: 'Propiedad cercana (mismo dormitorios)', price: Math.round((price || 100000) * 1.05), area: (area || 50) + 3, pricePerM2: zoneAvg + 80 },
+    { title: 'Opción a 2 cuadras', price: Math.round((price || 100000) * 0.88), area: (area || 50) - 2, pricePerM2: zoneAvg - 200 },
+  ];
+
   return {
     url,
     title: title.slice(0, 80),
@@ -92,6 +100,8 @@ function extractPropertyData(html: string, url: string) {
     verdict,
     score,
     neighborhood,
+    image,
     source: isInfoCasas ? 'InfoCasas' : isML ? 'Mercado Libre' : 'Otro',
+    comparables,
   };
 }
