@@ -105,7 +105,7 @@ export function ResultsPage() {
           </div>
         </div>
 
-        {/* Estadísticas explicadas */}
+        {/* Estadísticas */}
         <div className="bg-white rounded-2xl shadow-sm p-5 mb-6">
           <h2 className="font-semibold text-[#134E4A] mb-3 flex items-center gap-2"><Info className="w-4 h-4" /> ¿Qué significan estos números?</h2>
           <div className="grid md:grid-cols-3 gap-4 text-sm">
@@ -124,31 +124,38 @@ export function ResultsPage() {
           </div>
         </div>
 
-        {/* Comparables */}
+        {/* Comparables reales */}
         {result.comparables && result.comparables.length > 0 && (
           <div>
-            <h2 className="text-lg font-bold text-[#134E4A] mb-3">Propiedades cercanas para comparar</h2>
-            <div className="space-y-4">
+            <h2 className="text-lg font-bold text-[#134E4A] mb-3">Propiedades cercanas en {result.neighborhood}</h2>
+            <div className="space-y-3">
               {result.comparables.map((c, i) => (
-                <div key={i} className="bg-white rounded-2xl shadow-sm p-5">
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <div className="text-xs text-[#0D9488] mb-1">Similitud estimada {c.similarity || 75}%</div>
-                      <h3 className="font-semibold text-[#134E4A]">{c.title}</h3>
-                      <div className="text-sm text-gray-500 mt-1">{c.area} m² · {c.pricePerM2.toLocaleString()} USD/m²</div>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-xl font-bold text-[#134E4A]">USD {c.price.toLocaleString()}</div>
-                      {c.url && (
-                        <a href={c.url} target="_blank" rel="noopener" className="text-xs text-[#0D9488] hover:underline">Ver aviso</a>
-                      )}
+                <div key={i} className="bg-white rounded-2xl shadow-sm overflow-hidden">
+                  <div className="flex">
+                    {c.image && (
+                      <img src={c.image} alt={c.title} className="w-28 h-24 object-cover flex-shrink-0" />
+                    )}
+                    <div className="p-4 flex-1 flex justify-between items-start">
+                      <div>
+                        <div className="text-xs text-[#0D9488] mb-0.5">Similitud {c.similarity || 75}%</div>
+                        <h3 className="font-semibold text-[#134E4A] text-sm">{c.title}</h3>
+                        <div className="text-xs text-gray-500 mt-0.5">{c.area} m² · {c.pricePerM2.toLocaleString()} USD/m²</div>
+                      </div>
+                      <div className="text-right">
+                        <div className="font-bold text-[#134E4A]">USD {c.price.toLocaleString()}</div>
+                        {c.url && (
+                          <a href={c.url} target="_blank" rel="noopener" className="text-xs text-[#0D9488] hover:underline flex items-center gap-0.5 justify-end mt-1">
+                            Ver aviso <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
               ))}
             </div>
             <p className="mt-3 text-xs text-gray-400">
-              Los comparables se generan en base a la zona y el precio de la propiedad analizada. Próximamente con avisos reales.
+              Avisos reales de InfoCasas en la zona. Los datos pueden variar.
             </p>
           </div>
         )}
