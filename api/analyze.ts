@@ -1,8 +1,16 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { otherPortalRows, subjectFromJsonLd } from "./portals";
 
-const ALLOWED = new Set(["www.infocasas.com.uy", "infocasas.com.uy"]);
+const ALLOWED = new Set([
+  "www.infocasas.com.uy",
+  "infocasas.com.uy",
+  "www.gallito.com.uy",
+  "gallito.com.uy",
+  "www.casasweb.com",
+  "casasweb.com",
+]);
 const MAX_BYTES = 1_800_000;
 const TIMEOUT_MS = 7_000;
 
@@ -46,15 +54,23 @@ function parseHttps(raw: string): URL {
   if (url.protocol !== "https:") throw new Error("Solo se aceptan links HTTPS.");
   if (url.username || url.password) throw new Error("La URL no puede incluir credenciales.");
   if (!ALLOWED.has(url.hostname.toLowerCase())) {
-    throw new Error("Por ahora solo se pueden analizar publicaciones de InfoCasas Uruguay.");
+    throw new Error("Por ahora se pueden analizar publicaciones de InfoCasas, Gallito y Casasweb.");
   }
   return url;
 }
 
 function assertListing(raw: string): URL {
   const url = parseHttps(raw);
-  if (!/\/\d+$/.test(url.pathname.replace(/\/$/, ""))) {
+  const path = url.pathname;
+  const host = url.hostname.toLowerCase();
+  if (host.endsWith("infocasas.com.uy") && !/\/\d+$/.test(path.replace(/\/$/, ""))) {
     throw new Error("Pegá el link de una publicación, no de un listado.");
+  }
+  if (host.endsWith("gallito.com.uy") && !/inmuebles-\d+/.test(path)) {
+    throw new Error("Pegá el link de una publicación de Gallito, no de un listado.");
+  }
+  if (host.endsWith("casasweb.com") && !/cw\d+/i.test(path)) {
+    throw new Error("Pegá el link de una publicación de Casasweb, no de un listado.");
   }
   return url;
 }
@@ -81,14 +97,14 @@ async function readHtml(url: URL): Promise<{ html: string | null; location: stri
       },
     });
   } catch {
-    throw new Error("No se pudo conectar con InfoCasas. Probá de nuevo.");
+    throw new Error("No se pudo conectar con el sitio. Probá de nuevo.");
   } finally {
     clearTimeout(timer);
   }
   if (response.status >= 300 && response.status < 400) {
     return { html: null, location: response.headers.get("location") };
   }
-  if (!response.ok) throw new Error(`InfoCasas respondió ${response.status}.`);
+  if (!response.ok) throw new Error(`El sitio respondió ${response.status}.`);
   const type = response.headers.get("content-type") || "";
   if (!type.includes("text/html") && !type.includes("application/xhtml")) {
     throw new Error("La respuesta no es una página HTML.");
@@ -349,10 +365,11 @@ function score(subject: Subject, rows: Record<string, unknown>[]) {
       lat,
       lng,
       distanceKm: distanceKm == null ? null : Math.round(distanceKm * 10) / 10,
+      source: str(row.source) ?? "InfoCasas",
     });
   }
   kept.sort((a, b) => Number(b.similarity) - Number(a.similarity));
-  return { kept: kept.slice(0, 8), discarded };
+  return { kept: kept.slice(0, 10), discarded };
 }
 
 function median(values: number[]): number | null {
@@ -409,47 +426,81 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   try {
     const html = await follow(assertListing(url));
-    const props = pagePropsOf(html);
-    const raw = props ? listingFrom(props) : null;
-    if (!raw) return res.status(422).json({ error: "No se pudieron leer los datos de la publicación." });
-    const subject = toSubject(raw);
+    const host = new URL(url).hostname.toLowerCase();
+    const external = host.includes("gallito") || host.includes("casasweb");
+    const sourceName = host.includes("gallito") ? "Gallito" : host.includes("casasweb") ? "Casasweb" : "InfoCasas";
+    let subject: Subject;
+    if (external) {
+      const parsed = subjectFromJsonLd(html, url);
+      if (!parsed) return res.status(422).json({ error: "No se pudieron leer los datos de la publicación." });
+      subject = {
+        id: url,
+        title: parsed.title,
+        price: parsed.price,
+        area: parsed.area,
+        bedrooms: parsed.bedrooms,
+        bathrooms: parsed.bathrooms,
+        garage: null,
+        lat: parsed.lat,
+        lng: parsed.lng,
+        neighborhood: parsed.neighborhood,
+        department: parsed.department,
+        propertyType: parsed.propertyType,
+        operation: parsed.operation,
+        image: parsed.image,
+        address: null,
+        expenses: null,
+        expensesCurrency: null,
+      };
+    } else {
+      const props = pagePropsOf(html);
+      const raw = props ? listingFrom(props) : null;
+      if (!raw) return res.status(422).json({ error: "No se pudieron leer los datos de la publicación." });
+      subject = toSubject(raw);
+    }
 
     const limitations = [
-      "Solo está integrado InfoCasas. Mercado Libre, Gallito y Casasweb no se consultan.",
-      "No se abre cada comparable para comprobar si sigue vigente.",
+      "Mercado Libre pide verificación y no se consulta.",
+      "No se abre cada comparable de InfoCasas para comprobar si sigue vigente. Gallito y Casasweb sí se abren, hasta unas pocas fichas.",
     ];
-    const roots = searchRoots(subject);
-    const rows: Record<string, unknown>[] = [];
-    const seen = new Set<string>();
-    let pages = 0;
-    let usedUrl: string | null = null;
-    let totalInZone: number | null = null;
-    if (!roots.length) {
-      limitations.push(
-        subject.operation && /alquiler/i.test(subject.operation)
-          ? "Esta versión compara ventas. El aviso es de alquiler."
-          : "La ficha no trae departamento, así que no se buscó la zona.",
-      );
-    } else {
+    const fetchHtml = (raw: string) => follow(parseHttps(raw));
+    const infoPromise = (async () => {
+      const found: Record<string, unknown>[] = [];
+      const seen = new Set<string>();
+      let pages = 0;
+      let usedUrl: string | null = null;
+      let totalInZone: number | null = null;
+      const roots = searchRoots(subject);
+      if (!roots.length) {
+        limitations.push(
+          subject.operation && /alquiler/i.test(subject.operation)
+            ? "Esta versión compara ventas. El aviso es de alquiler."
+            : "La ficha no trae departamento, así que no se buscó InfoCasas.",
+        );
+        return { found, pages, usedUrl, totalInZone };
+      }
       const specific = roots[0]!;
       const targets = [`${specific}/baratos`, `${specific}?order=0`, specific];
       for (const target of targets) {
         try {
-          const loaded = await loadInto(target, subject, rows, seen, target.endsWith("/baratos") ? 2 : 1);
+          const loaded = await loadInto(target, subject, found, seen, target.endsWith("/baratos") ? 2 : 1);
           pages += loaded.pages;
           if (loaded.total) totalInZone = loaded.total;
           usedUrl = target;
-          if (score(subject, rows).kept.length >= 3) break;
+          if (score(subject, found).kept.length >= 3) break;
         } catch {
-          limitations.push("No se pudo leer una de las búsquedas de la zona.");
+          limitations.push("No se pudo leer una búsqueda de InfoCasas.");
         }
       }
-      if (!rows.length) limitations.push("La búsqueda de la zona no devolvió avisos.");
-      if (totalInZone && totalInZone > rows.length) {
-        limitations.push(
-          `En esa búsqueda hay ${totalInZone} avisos. No se muestran todos: solo entran los de precio ±25%, metros parecidos y hasta 3 km.`,
-        );
-      }
+      return { found, pages, usedUrl, totalInZone };
+    })();
+    const extraPromise = otherPortalRows(subject, fetchHtml);
+    const [info, extra] = await Promise.all([infoPromise, extraPromise]);
+    const rows = [...info.found, ...extra.rows];
+    if (info.totalInZone && info.totalInZone > info.found.length) {
+      limitations.push(
+        `En InfoCasas hay ${info.totalInZone} avisos de ese tipo. Solo entran los de precio ±25%, metros parecidos y hasta 3 km.`,
+      );
     }
 
     const { kept, discarded } = score(subject, rows);
@@ -474,7 +525,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       image: subject.image,
       lat: subject.lat,
       lng: subject.lng,
-      source: "InfoCasas",
+      source: sourceName,
       propertyType: subject.propertyType,
       operation: subject.operation,
       expenses: subject.expenses,
@@ -482,12 +533,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       comparables: kept,
       discarded,
       received: rows.length,
+      portals: [
+        { id: "InfoCasas", status: "consultado", note: info.found.length ? "Ficha o listado del barrio." : "Sin avisos en el rango." },
+        ...extra.notes,
+      ],
       search: {
-        url: usedUrl,
-        pages,
+        url: info.usedUrl,
+        pages: info.pages,
         bandLowUsd: subject.price ? Math.round(subject.price * 0.75) : null,
         bandHighUsd: subject.price ? Math.round(subject.price * 1.25) : null,
-        totalInZone,
+        totalInZone: info.totalInZone,
       },
       valuation: {
         available: Boolean(enough),

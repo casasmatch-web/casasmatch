@@ -13,6 +13,7 @@ export interface Comparable {
   lat?: number | null;
   lng?: number | null;
   distanceKm?: number | null;
+  source?: string;
 }
 
 export interface AnalysisResult {
@@ -49,6 +50,7 @@ export interface AnalysisResult {
     uncertainty: string;
   };
   limitations?: string[];
+  portals?: { id: string; status: string; note: string }[];
 }
 
 interface Props {
@@ -149,9 +151,18 @@ export function ResultsPage({ data, onBack }: Props) {
               : ''}
             De los leídos, se descartaron {result.discarded?.price ?? 0} por precio, {result.discarded?.area ?? 0} por metros y {result.discarded?.distance ?? 0} por distancia.
           </p>
-          {result.limitations && (
+          {result.limitations && result.limitations.length > 0 && (
             <ul className="mt-3 text-xs text-gray-500 list-disc pl-4 space-y-1">
               {result.limitations.map((line) => <li key={line}>{line}</li>)}
+            </ul>
+          )}
+          {result.portals && result.portals.length > 0 && (
+            <ul className="mt-3 text-xs text-gray-500 space-y-1">
+              {result.portals.map((portal) => (
+                <li key={portal.id}>
+                  <span className="font-medium text-[#134E4A]">{portal.id}:</span> {portal.status === 'no_integrado' ? 'no integrado. ' : ''}{portal.note}
+                </li>
+              ))}
             </ul>
           )}
         </div>
@@ -166,7 +177,7 @@ export function ResultsPage({ data, onBack }: Props) {
                     {c.image && <img src={c.image} alt="" className="w-28 h-24 object-cover flex-shrink-0" />}
                     <div className="p-4 flex-1 flex justify-between items-start gap-3">
                       <div>
-                        <div className="text-xs text-[#0D9488] mb-0.5">Similitud {c.similarity || 0}%</div>
+                        <div className="text-xs text-[#0D9488] mb-0.5">{c.source || 'InfoCasas'} · similitud {c.similarity || 0}%</div>
                         <h3 className="font-semibold text-[#134E4A] text-sm">{c.title}</h3>
                         <div className="text-xs text-gray-500 mt-0.5">
                           {c.area} m² · {c.pricePerM2.toLocaleString('es-UY')} USD/m²

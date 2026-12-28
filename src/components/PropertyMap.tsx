@@ -76,7 +76,7 @@ export function PropertyMap({ center, neighborhood, points = [], radiusKm = 1 }:
         </MapContainer>
       </div>
       <p className="px-5 py-2 text-xs text-gray-400">
-        Coordenadas publicadas por InfoCasas. El círculo marca 1 km. Los puntos naranjas son comparables con GPS.
+        Coordenadas publicadas en la ficha. El círculo marca 1 km. Los puntos naranjas son comparables con GPS.
       </p>
     </div>
   );

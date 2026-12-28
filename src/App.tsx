@@ -38,7 +38,7 @@ export default function App() {
 
   const faqs = [
     { q: '¿CasasMatch es un servicio gratuito?', a: 'Sí. El análisis de un link es gratuito y no requiere registro.' },
-    { q: '¿Con qué sitios funciona?', a: 'Por ahora solo publicaciones de venta de InfoCasas Uruguay. Mercado Libre, Gallito y Casasweb todavía no están integrados.' },
+    { q: '¿Con qué sitios funciona?', a: 'Publicaciones de venta de InfoCasas, Gallito y Casasweb. Mercado Libre pide verificación y todavía no se puede leer.' },
     { q: '¿Qué datos guardan de mí?', a: 'No hay registro. No guardamos una cuenta ni el link que pegás.' },
     { q: '¿El análisis es una tasación oficial?', a: 'No. Si hay al menos 3 avisos comparables, mostramos una mediana. Si no alcanza la muestra, no inventamos un precio.' },
     { q: '¿Por qué a veces no aparecen propiedades?', a: 'Solo mostramos avisos reales dentro de ±25% del precio, metros parecidos y hasta 3 km. Un aviso muy barato o muy caro respecto de la zona puede quedar sin comparables.' },
@@ -90,12 +90,12 @@ export default function App() {
             <div className="bg-white p-6 rounded-2xl border border-gray-100 text-center">
               <div className="w-14 h-14 mx-auto bg-[#F0FDFA] rounded-full flex items-center justify-center mb-4"><Link2 className="w-7 h-7 text-[#0D9488]" /></div>
               <h3 className="font-semibold text-[#134E4A] mb-2">1. Pegá el link</h3>
-              <p className="text-sm text-gray-600">Copiá el enlace de una publicación de venta de InfoCasas, de cualquier departamento.</p>
+              <p className="text-sm text-gray-600">Copiá el enlace de una publicación de venta de InfoCasas, Gallito o Casasweb.</p>
             </div>
             <div className="bg-white p-6 rounded-2xl border border-gray-100 text-center">
               <div className="w-14 h-14 mx-auto bg-[#FFF7ED] rounded-full flex items-center justify-center mb-4"><Home className="w-7 h-7 text-[#F97316]" /></div>
               <h3 className="font-semibold text-[#134E4A] mb-2">2. Buscamos avisos reales</h3>
-              <p className="text-sm text-gray-600">Leemos la ficha y avisos del mismo barrio, tipo y dormitorios. Precio ±25%, metros parecidos y hasta 3 km.</p>
+              <p className="text-sm text-gray-600">Leemos la ficha y avisos del mismo barrio en esos sitios. Precio ±25%, metros parecidos y hasta 3 km.</p>
             </div>
             <div className="bg-white p-6 rounded-2xl border border-gray-100 text-center">
               <div className="w-14 h-14 mx-auto bg-[#F0FDFA] rounded-full flex items-center justify-center mb-4"><CheckCircle className="w-7 h-7 text-[#0D9488]" /></div>
