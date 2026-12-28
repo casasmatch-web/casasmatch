@@ -18,7 +18,7 @@ export function Header({ onNavigate, onStartAnalyze }: HeaderProps) {
           </div>
           <div>
             <div className="text-xl font-bold text-[#134E4A] leading-none" style={{ fontFamily: 'Plus Jakarta Sans' }}>CasasMatch</div>
-            <div className="text-[10px] tracking-[0.2em] text-gray-400 font-medium mt-0.5">URUGUAY</div>
+            <div className="text-[10px] tracking-[0.15em] text-gray-400 font-medium mt-0.5">- ANÁLISIS INMOBILIARIO URUGUAY -</div>
           </div>
         </button>
 
