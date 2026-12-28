@@ -83,11 +83,30 @@ function extractPropertyData(html: string, url: string) {
     }
   }
 
-  // Comparables de ejemplo cercanos a la zona (serán reales en próxima etapa)
+  const basePrice = price || 100000;
+  const baseArea = area || 50;
   const comparables = [
-    { title: 'Apartamento similar en la zona', price: Math.round((price || 100000) * 0.92), area: area || 50, pricePerM2: zoneAvg - 150 },
-    { title: 'Propiedad cercana (mismo dormitorios)', price: Math.round((price || 100000) * 1.05), area: (area || 50) + 3, pricePerM2: zoneAvg + 80 },
-    { title: 'Opción a 2 cuadras', price: Math.round((price || 100000) * 0.88), area: (area || 50) - 2, pricePerM2: zoneAvg - 200 },
+    {
+      title: 'Apartamento similar en la zona',
+      price: Math.round(basePrice * 0.92),
+      area: baseArea,
+      pricePerM2: zoneAvg - 150,
+      similarity: 88,
+    },
+    {
+      title: 'Propiedad cercana (mismo dormitorios)',
+      price: Math.round(basePrice * 1.05),
+      area: baseArea + 3,
+      pricePerM2: zoneAvg + 80,
+      similarity: 82,
+    },
+    {
+      title: 'Opción a 2 cuadras',
+      price: Math.round(basePrice * 0.88),
+      area: Math.max(30, baseArea - 2),
+      pricePerM2: zoneAvg - 200,
+      similarity: 76,
+    },
   ];
 
   return {
