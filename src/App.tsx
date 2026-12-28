@@ -1,40 +1,16 @@
 import { useState } from 'react';
 import { Header, type ActiveView } from './components/Header.tsx';
 import { HeroAnalyzer } from './components/HeroAnalyzer.tsx';
-import { Link2, Home, CheckCircle, ChevronDown, MapPin, TrendingUp, AlertTriangle } from 'lucide-react';
-
-interface Comparable {
-  title: string;
-  price: number;
-  area: number;
-  pricePerM2: number;
-}
-
-interface AnalysisResult {
-  url: string;
-  title: string;
-  price: number | null;
-  area: number | null;
-  pricePerM2: number | null;
-  zoneAvg: number;
-  verdict: 'justo' | 'caro' | 'barato';
-  score: number;
-  neighborhood: string;
-  image?: string | null;
-  source?: string;
-  comparables?: Comparable[];
-}
+import { Link2, Home, CheckCircle, ChevronDown } from 'lucide-react';
 
 export default function App() {
   const [activeView, setActiveView] = useState<ActiveView>('home');
   const [analyzing, setAnalyzing] = useState(false);
-  const [result, setResult] = useState<AnalysisResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [openFaq, setOpenFaq] = useState<number | null>(null);
 
   const handleAnalyze = async (url: string) => {
     setAnalyzing(true);
-    setResult(null);
     setError(null);
     try {
       const res = await fetch('/api/analyze', {
@@ -46,10 +22,8 @@ export default function App() {
       if (!res.ok) {
         setError(data.error || 'No se pudo analizar el link');
       } else {
-        setResult(data);
-        setTimeout(() => {
-          document.getElementById('resultado')?.scrollIntoView({ behavior: 'smooth' });
-        }, 100);
+        sessionStorage.setItem('casasmatch-result', JSON.stringify(data));
+        window.open('/#resultado', '_blank');
       }
     } catch {
       setError('Error de conexión. Probá de nuevo.');
@@ -80,75 +54,6 @@ export default function App() {
         <div className="max-w-3xl mx-auto px-6 mt-4">
           <div className="bg-red-50 text-red-700 p-4 rounded-xl text-sm">{error}</div>
         </div>
-      )}
-
-      {result && (
-        <section id="resultado" className="bg-[#FAFBFC] py-12 border-t border-gray-100">
-          <div className="max-w-3xl mx-auto px-6">
-            <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-sm">
-              <div className="flex gap-4 mb-4">
-                {result.image && (
-                  <img src={result.image} alt="Propiedad" className="w-28 h-20 object-cover rounded-lg flex-shrink-0" />
-                )}
-                <div className="flex-1 flex items-start justify-between gap-4">
-                  <div>
-                    <h2 className="text-xl font-bold text-[#134E4A]">{result.title}</h2>
-                    <p className="text-sm text-gray-500 flex items-center gap-1 mt-1"><MapPin className="w-4 h-4" /> {result.neighborhood}</p>
-                  </div>
-                  <div className={`text-2xl font-bold ${result.verdict === 'caro' ? 'text-red-500' : result.verdict === 'barato' ? 'text-green-600' : 'text-[#0D9488]'}`}>
-                    {result.score}/100
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-                <div className="bg-gray-50 rounded-xl p-3 text-center">
-                  <div className="text-xs text-gray-500">Precio</div>
-                  <div className="font-semibold text-[#134E4A]">{result.price ? `USD ${result.price.toLocaleString()}` : '-'}</div>
-                </div>
-                <div className="bg-gray-50 rounded-xl p-3 text-center">
-                  <div className="text-xs text-gray-500">m²</div>
-                  <div className="font-semibold text-[#134E4A]">{result.area ?? '-'}</div>
-                </div>
-                <div className="bg-gray-50 rounded-xl p-3 text-center">
-                  <div className="text-xs text-gray-500">USD/m²</div>
-                  <div className="font-semibold text-[#134E4A]">{result.pricePerM2 ? result.pricePerM2.toLocaleString() : '-'}</div>
-                </div>
-                <div className="bg-gray-50 rounded-xl p-3 text-center">
-                  <div className="text-xs text-gray-500">Promedio zona</div>
-                  <div className="font-semibold text-[#134E4A]">{result.zoneAvg.toLocaleString()}</div>
-                </div>
-              </div>
-
-              <div className={`flex items-center gap-2 p-3 rounded-xl mb-6 ${result.verdict === 'caro' ? 'bg-red-50 text-red-700' : result.verdict === 'barato' ? 'bg-green-50 text-green-700' : 'bg-teal-50 text-teal-700'}`}>
-                {result.verdict === 'caro' ? <AlertTriangle className="w-5 h-5" /> : <TrendingUp className="w-5 h-5" />}
-                <span className="font-medium">
-                  {result.verdict === 'caro' && 'Precio por encima del promedio de la zona'}
-                  {result.verdict === 'justo' && 'Precio en línea con el mercado'}
-                  {result.verdict === 'barato' && 'Precio por debajo del promedio (buena oportunidad)'}
-                </span>
-              </div>
-
-              {result.comparables && result.comparables.length > 0 && (
-                <div>
-                  <h3 className="font-semibold text-[#134E4A] mb-3">Propiedades similares en la zona</h3>
-                  <div className="space-y-2">
-                    {result.comparables.map((c, i) => (
-                      <div key={i} className="flex justify-between items-center bg-gray-50 rounded-lg px-4 py-3 text-sm">
-                        <span className="text-gray-700">{c.title}</span>
-                        <span className="font-medium text-[#134E4A]">USD {c.price.toLocaleString()} · {c.area} m² · {c.pricePerM2}/m²</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <p className="mt-4 text-xs text-gray-400">
-                Datos extraídos de {result.source || 'el aviso'}. Comparables ilustrativos.
-              </p>
-            </div>
-          </div>
-        </section>
       )}
 
       {/* Cómo funciona */}
