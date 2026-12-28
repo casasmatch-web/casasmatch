@@ -1,17 +1,43 @@
 import { useState } from 'react';
 import { Header, type ActiveView } from './components/Header.tsx';
 import { HeroAnalyzer } from './components/HeroAnalyzer.tsx';
+import { ResultsPage } from './components/ResultsPage.tsx';
 import { Link2, Home, CheckCircle, ChevronDown } from 'lucide-react';
+
+type AnalysisResult = {
+  url: string;
+  title: string;
+  price: number | null;
+  area: number | null;
+  pricePerM2: number | null;
+  zoneAvg: number;
+  verdict: 'justo' | 'caro' | 'barato';
+  score: number;
+  neighborhood: string;
+  image: string | null;
+  source: string;
+  comparables: Array<{
+    title: string;
+    price: number;
+    area: number;
+    pricePerM2: number;
+    similarity: number;
+    url?: string;
+    image?: string | null;
+  }>;
+};
 
 export default function App() {
   const [activeView, setActiveView] = useState<ActiveView>('home');
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<AnalysisResult | null>(null);
   const [openFaq, setOpenFaq] = useState<number | null>(null);
 
   const handleAnalyze = async (url: string) => {
     setAnalyzing(true);
     setError(null);
+    setResult(null);
     try {
       const res = await fetch('/api/analyze', {
         method: 'POST',
@@ -22,8 +48,9 @@ export default function App() {
       if (!res.ok) {
         setError(data.error || 'No se pudo analizar el link');
       } else {
-        sessionStorage.setItem('casasmatch-result', JSON.stringify(data));
-        window.open('/#resultado', '_blank');
+        setResult(data);
+        setActiveView('resultado');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     } catch {
       setError('Error de conexión. Probá de nuevo.');
@@ -39,6 +66,26 @@ export default function App() {
     { q: '¿El análisis es una tasación oficial?', a: 'No. Es una estimación comparativa basada en datos de mercado públicos. No constituye una tasación formal.' },
     { q: '¿Cumplen con las leyes de Uruguay?', a: 'Sí. Operamos bajo la Ley N° 18.331 de Protección de Datos Personales de Uruguay.' },
   ];
+
+  if (activeView === 'resultado' && result) {
+    return (
+      <div className="min-h-screen bg-white">
+        <Header
+          activeView={activeView}
+          onNavigate={(v) => {
+            setActiveView(v);
+            if (v === 'home') setResult(null);
+          }}
+          onStartAnalyze={() => {
+            setActiveView('home');
+            setResult(null);
+            setTimeout(() => document.getElementById('analyzer')?.scrollIntoView({ behavior: 'smooth' }), 100);
+          }}
+        />
+        <ResultsPage data={result} onBack={() => { setActiveView('home'); setResult(null); }} />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-white" id="top">
@@ -56,7 +103,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Cómo funciona */}
       <section id="como-funciona" className="bg-[#FAFBFC] py-16">
         <div className="max-w-5xl mx-auto px-6">
           <div className="text-center mb-12">
@@ -83,7 +129,6 @@ export default function App() {
         </div>
       </section>
 
-      {/* Sobre nosotros */}
       <section id="sobre-nosotros" className="py-16">
         <div className="max-w-3xl mx-auto px-6 text-center">
           <h2 className="text-3xl font-bold text-[#134E4A]">Sobre nosotros</h2>
@@ -94,7 +139,6 @@ export default function App() {
         </div>
       </section>
 
-      {/* FAQ */}
       <section id="faq" className="bg-[#FAFBFC] py-16">
         <div className="max-w-3xl mx-auto px-6">
           <h2 className="text-3xl font-bold text-[#134E4A] text-center mb-10">Preguntas frecuentes</h2>
