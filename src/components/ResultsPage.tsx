@@ -38,7 +38,17 @@ export function ResultsPage({ data, onBack }: Props) {
   const points = data.items
     .filter((item) => item.group !== 4 && item.lat != null && item.lng != null && Math.abs(item.lat) > 30)
     .filter((item) => item.distanceKm == null || item.distanceKm <= radius)
-    .map((item) => ({ lat: item.lat as number, lng: item.lng as number, title: item.title, group: item.group as 1 | 2 | 3 }));
+    .map((item) => ({
+      lat: item.lat as number,
+      lng: item.lng as number,
+      title: item.title,
+      group: item.group as 1 | 2 | 3,
+      url: item.url,
+      image: item.image,
+      price: item.price,
+      area: item.area,
+      source: item.source,
+    }));
   const columns = [subject, ...data.items.filter((item) => item.group === 1).slice(0, 3)];
   const rows: { label: string; key: keyof Listing }[] = [
     { label: 'Precio', key: 'price' },
@@ -156,7 +166,17 @@ export function ResultsPage({ data, onBack }: Props) {
           Mismo barrio: {radii.hood}. Hasta 1 km: {radii.km1}. Hasta 2 km: {radii.km2}. Hasta 3 km: {radii.km3}.
           {radii.noGps ? ` ${radii.noGps} avisos no tienen GPS y no entran en esos radios.` : ''}
         </p>
-        <PropertyMap center={center} neighborhood={subject.neighborhood || 'Sin barrio'} points={points} radiusKm={radius} />
+        <PropertyMap
+          center={center}
+          neighborhood={subject.neighborhood || 'Sin barrio'}
+          points={points}
+          radiusKm={radius}
+          subjectImage={subject.image}
+          subjectUrl={subject.url}
+          subjectTitle={subject.title}
+          subjectPrice={subject.price}
+          subjectArea={subject.area}
+        />
 
         <div className="flex gap-2 mb-4 overflow-x-auto">
           {([1, 2, 3] as const).map((id) => (
