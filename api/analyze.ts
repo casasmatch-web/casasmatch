@@ -25,10 +25,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const html = await response.text();
     const base = extractPropertyData(html, url);
 
-    // Comparables en paralelo con timeout corto
     const comparables = await Promise.race([
       fetchApifyComparables(base.neighborhood),
-      new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 8000)),
+      new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 12000)),
     ]);
 
     return res.status(200).json({ ...base, comparables });
@@ -38,61 +37,81 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 }
 
+const nearby: Record<string, string[]> = {
+  'Malvín': ['malvin', 'bucero', 'punta-carretas'],
+  'Buceo': ['bucero', 'malvin', 'punta-carretas'],
+  'Pocitos': ['pocitos', 'punta-carretas', 'bucero'],
+  'Punta Carretas': ['punta-carretas', 'pocitos', 'parque-rodo'],
+  'Villa Colón': ['villa-colon', 'lezica'],
+  'Lezica': ['lezica', 'villa-colon'],
+  'Cordón': ['cordon', 'centro', 'parque-rodo'],
+  'Centro': ['centro', 'cordon', 'ciudad-vieja'],
+};
+
 async function fetchApifyComparables(neighborhood: string) {
   const token = process.env.APIFY_TOKEN;
   if (!token || !neighborhood || neighborhood === 'Montevideo') return [];
 
-  try {
-    const slugMap: Record<string, string> = {
-      'Malvín': 'malvin',
-      'Villa Colón': 'villa-colon',
-      'Punta Carretas': 'punta-carretas',
-      'Parque Rodó': 'parque-rodo',
-      'Cordón': 'cordon',
-      'Pocitos Nuevo': 'pocitos',
-    };
-    const slug = slugMap[neighborhood] || neighborhood.toLowerCase().replace(/\s+/g, '-').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    const searchUrl = `https://www.infocasas.com.uy/venta/apartamentos/montevideo/${slug}`;
+  const slugs = nearby[neighborhood] || [
+    neighborhood.toLowerCase().replace(/\s+/g, '-').normalize('NFD').replace(/[\u0300-\u036f]/g, ''),
+  ];
 
-    const runRes = await fetch(
-      `https://api.apify.com/v2/acts/gio21~infocasas-scraper/runs?token=${token}&waitForFinish=15`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          startUrls: [{ url: searchUrl }],
-          maxItems: 8,
-        }),
-      }
-    );
+  const allItems: any[] = [];
 
-    if (!runRes.ok) return [];
+  for (const slug of slugs.slice(0, 2)) {
+    try {
+      const searchUrl = `https://www.infocasas.com.uy/venta/apartamentos/montevideo/${slug}`;
 
-    const run = await runRes.json();
-    const datasetId = run.data?.defaultDatasetId;
-    if (!datasetId) return [];
+      const runRes = await fetch(
+        `https://api.apify.com/v2/acts/gio21~infocasas-scraper/runs?token=${token}&waitForFinish=12`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            startUrls: [{ url: searchUrl }],
+            maxItems: 6,
+          }),
+        }
+      );
 
-    const itemsRes = await fetch(
-      `https://api.apify.com/v2/datasets/${datasetId}/items?token=${token}&limit=8`
-    );
-    if (!itemsRes.ok) return [];
+      if (!runRes.ok) continue;
 
-    const items = await itemsRes.json();
+      const run = await runRes.json();
+      const datasetId = run.data?.defaultDatasetId;
+      if (!datasetId) continue;
 
-    return (items || []).slice(0, 8).map((item: any) => ({
-      title: item.title || 'Propiedad',
-      price: Number(item.price) || 0,
-      area: Number(item.area || item.m2 || item.surface) || 0,
-      pricePerM2: item.price && (item.area || item.m2)
-        ? Math.round(Number(item.price) / Number(item.area || item.m2))
-        : 0,
-      similarity: 82,
-      url: item.url || item.link,
-      image: item.image || item.imageUrl || (Array.isArray(item.images) ? item.images[0] : null),
-    }));
-  } catch {
-    return [];
+      const itemsRes = await fetch(
+        `https://api.apify.com/v2/datasets/${datasetId}/items?token=${token}&limit=6`
+      );
+      if (!itemsRes.ok) continue;
+
+      const items = await itemsRes.json();
+      if (Array.isArray(items)) allItems.push(...items);
+    } catch {
+      // seguir con el siguiente barrio
+    }
   }
+
+  // Eliminar duplicados por URL
+  const seen = new Set<string>();
+  const unique = allItems.filter((item) => {
+    const u = item.url || item.link;
+    if (!u || seen.has(u)) return false;
+    seen.add(u);
+    return true;
+  });
+
+  return unique.slice(0, 10).map((item: any) => ({
+    title: item.title || 'Propiedad',
+    price: Number(item.price) || 0,
+    area: Number(item.area || item.m2 || item.surface) || 0,
+    pricePerM2: item.price && (item.area || item.m2)
+      ? Math.round(Number(item.price) / Number(item.area || item.m2))
+      : 0,
+    similarity: 80,
+    url: item.url || item.link,
+    image: item.image || item.imageUrl || (Array.isArray(item.images) ? item.images[0] : null),
+  }));
 }
 
 function extractPropertyData(html: string, url: string) {
