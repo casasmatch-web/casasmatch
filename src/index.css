@@ -1,0 +1,11 @@
+@import "tailwindcss";
+
+@theme {
+  --color-hc-petrol: #183F46;
+  --color-hc-bg: #F4F6F3;
+}
+
+html {
+  background-color: #F4F6F3;
+  font-family: system-ui, sans-serif;
+}
