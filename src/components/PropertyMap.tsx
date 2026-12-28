@@ -1,10 +1,8 @@
-import { MapContainer, TileLayer, Marker, Popup, Circle } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, Circle, CircleMarker } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
-import { useEffect } from 'react';
 
-// Fix default icon
-delete (L.Icon.Default.prototype as any)._getIconUrl;
+delete (L.Icon.Default.prototype as { _getIconUrl?: unknown })._getIconUrl;
 L.Icon.Default.mergeOptions({
   iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
   iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
@@ -20,16 +18,27 @@ const subjectIcon = new L.Icon({
   shadowSize: [41, 41],
 });
 
+interface Point {
+  lat: number;
+  lng: number;
+  title: string;
+}
+
 interface Props {
-  center: [number, number];
+  center: [number, number] | null;
   neighborhood: string;
+  points?: Point[];
   radiusKm?: number;
 }
 
-export function PropertyMap({ center, neighborhood, radiusKm = 1 }: Props) {
-  useEffect(() => {
-    // nothing for now
-  }, []);
+export function PropertyMap({ center, neighborhood, points = [], radiusKm = 1 }: Props) {
+  if (!center) {
+    return (
+      <div className="bg-white rounded-2xl shadow-sm p-5 mb-6 text-sm text-gray-600">
+        Esta ficha no trae coordenadas. No se dibuja el mapa para no ubicarla en un punto inventado.
+      </div>
+    );
+  }
 
   return (
     <div className="bg-white rounded-2xl shadow-sm overflow-hidden mb-6">
@@ -45,7 +54,7 @@ export function PropertyMap({ center, neighborhood, radiusKm = 1 }: Props) {
           />
           <Marker position={center} icon={subjectIcon}>
             <Popup>
-              <strong>Propiedad analizada</strong><br />
+              <strong>Publicación analizada</strong><br />
               {neighborhood}
             </Popup>
           </Marker>
@@ -54,10 +63,20 @@ export function PropertyMap({ center, neighborhood, radiusKm = 1 }: Props) {
             radius={radiusKm * 1000}
             pathOptions={{ color: '#0D9488', fillColor: '#0D9488', fillOpacity: 0.08, weight: 1 }}
           />
+          {points.map((point) => (
+            <CircleMarker
+              key={`${point.lat}-${point.lng}-${point.title}`}
+              center={[point.lat, point.lng]}
+              radius={7}
+              pathOptions={{ color: '#F97316', fillColor: '#F97316', fillOpacity: 0.9 }}
+            >
+              <Popup>{point.title}</Popup>
+            </CircleMarker>
+          ))}
         </MapContainer>
       </div>
       <p className="px-5 py-2 text-xs text-gray-400">
-        Mapa gratuito con OpenStreetMap. El círculo marca el radio de 1 km.
+        Coordenadas publicadas por InfoCasas. El círculo marca 1 km. Los puntos naranjas son comparables con GPS.
       </p>
     </div>
   );

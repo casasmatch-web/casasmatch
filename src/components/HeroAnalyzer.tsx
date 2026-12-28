@@ -25,7 +25,7 @@ export function HeroAnalyzer({ onAnalyzeUrl, analyzing = false }: HeroAnalyzerPr
         </h1>
 
         <p className="mt-5 text-lg text-gray-600 max-w-xl mx-auto">
-          Analizamos links de InfoCasas o Mercado Libre con datos reales del mercado uruguayo para decirte si el precio es justo.
+          Leemos la publicación de InfoCasas y la comparamos con avisos reales de la misma zona. Si no hay muestra suficiente, no inventamos un precio.
         </p>
 
         <form onSubmit={handleSubmit} className="mt-8 flex flex-col sm:flex-row gap-3 max-w-xl mx-auto">
@@ -35,7 +35,7 @@ export function HeroAnalyzer({ onAnalyzeUrl, analyzing = false }: HeroAnalyzerPr
               type="url"
               value={urlInput}
               onChange={(e) => setUrlInput(e.target.value)}
-              placeholder="Pegá el link de la propiedad aquí..."
+              placeholder="https://www.infocasas.com.uy/..."
               className="w-full h-14 pl-11 pr-4 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0D9488] focus:border-transparent text-base"
             />
           </div>
@@ -44,16 +44,16 @@ export function HeroAnalyzer({ onAnalyzeUrl, analyzing = false }: HeroAnalyzerPr
             disabled={analyzing}
             className="h-14 px-6 bg-[#F97316] hover:bg-[#EA580C] text-white font-medium rounded-xl disabled:opacity-60 transition flex items-center justify-center gap-2 whitespace-nowrap"
           >
-            {analyzing ? 'Analizando...' : 'Analizar propiedad'} <ArrowRight className="w-4 h-4" />
+            {analyzing ? 'Leyendo avisos...' : 'Analizar propiedad'} <ArrowRight className="w-4 h-4" />
           </button>
         </form>
 
         <div className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-gray-500">
-          <span className="flex items-center gap-1.5"><ShieldCheck className="w-4 h-4 text-[#0D9488]" /> 100% Uruguay</span>
+          <span className="flex items-center gap-1.5"><ShieldCheck className="w-4 h-4 text-[#0D9488]" /> Todo Uruguay</span>
           <span className="hidden sm:inline text-gray-300">|</span>
-          <span className="flex items-center gap-1.5"><BarChart3 className="w-4 h-4 text-[#0D9488]" /> Análisis con datos de mercado reales</span>
+          <span className="flex items-center gap-1.5"><BarChart3 className="w-4 h-4 text-[#0D9488]" /> Solo avisos reales de InfoCasas</span>
           <span className="hidden sm:inline text-gray-300">|</span>
-          <span className="flex items-center gap-1.5"><Lock className="w-4 h-4 text-[#0D9488]" /> Sin registro necesario</span>
+          <span className="flex items-center gap-1.5"><Lock className="w-4 h-4 text-[#0D9488]" /> Sin registro</span>
         </div>
       </div>
     </section>

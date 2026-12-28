@@ -1,29 +1,54 @@
-import { MapPin, TrendingUp, AlertTriangle, ArrowLeft, ExternalLink, Info } from 'lucide-react';
+import { MapPin, AlertTriangle, ArrowLeft, ExternalLink, Info } from 'lucide-react';
 import { PropertyMap } from './PropertyMap.tsx';
 
-interface Comparable {
+export interface Comparable {
   title: string;
   price: number;
   area: number;
+  bedrooms?: number | null;
   pricePerM2: number;
   similarity?: number;
   url?: string;
   image?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  distanceKm?: number | null;
 }
 
-interface AnalysisResult {
+export interface AnalysisResult {
   url: string;
   title: string;
   price: number | null;
   area: number | null;
+  bedrooms?: number | null;
+  bathrooms?: number | null;
+  garage?: boolean | null;
   pricePerM2: number | null;
-  zoneAvg: number;
-  verdict: 'justo' | 'caro' | 'barato';
-  score: number;
   neighborhood: string;
+  department?: string | null;
+  address?: string | null;
   image?: string | null;
   source?: string;
+  lat?: number | null;
+  lng?: number | null;
+  propertyType?: string | null;
+  operation?: string | null;
+  expenses?: number | null;
+  expensesCurrency?: string | null;
   comparables?: Comparable[];
+  discarded?: { price: number; area: number; distance: number; self: number; incomplete: number };
+  received?: number;
+  search?: { url: string | null; pages: number; bandLowUsd: number | null; bandHighUsd: number | null };
+  valuation?: {
+    available: boolean;
+    reason: string;
+    sampleSize: number;
+    estimatedUsd: number | null;
+    medianUsdPerM2: number | null;
+    subjectVsEstimatePct: number | null;
+    uncertainty: string;
+  };
+  limitations?: string[];
 }
 
 interface Props {
@@ -31,29 +56,18 @@ interface Props {
   onBack: () => void;
 }
 
-// Centros aproximados de barrios de Montevideo (gratis, sin API)
-const neighborhoodCenters: Record<string, [number, number]> = {
-  'Malvín': [-34.895, -56.115],
-  'Pocitos': [-34.908, -56.155],
-  'Punta Carretas': [-34.92, -56.16],
-  'Buceo': [-34.9, -56.13],
-  'Cordón': [-34.90, -56.18],
-  'Centro': [-34.905, -56.19],
-  'Villa Colón': [-34.79, -56.18],
-  'Lezica': [-34.80, -56.17],
-  'Parque Rodó': [-34.915, -56.165],
-  'Carrasco': [-34.88, -56.05],
-  'Tres Cruces': [-34.895, -56.17],
-  'default': [-34.90, -56.16],
-};
+function money(value: number | null | undefined) {
+  if (value == null) return '—';
+  return `USD ${value.toLocaleString('es-UY')}`;
+}
 
 export function ResultsPage({ data, onBack }: Props) {
   const result = data;
-  const center = neighborhoodCenters[result.neighborhood] || neighborhoodCenters.default;
-
-  const diff = result.pricePerM2 && result.zoneAvg
-    ? Math.round(((result.pricePerM2 - result.zoneAvg) / result.zoneAvg) * 100)
-    : null;
+  const center = result.lat != null && result.lng != null ? [result.lat, result.lng] as [number, number] : null;
+  const valuation = result.valuation;
+  const points = (result.comparables || [])
+    .filter((item) => item.lat != null && item.lng != null)
+    .map((item) => ({ lat: item.lat as number, lng: item.lng as number, title: item.title }));
 
   return (
     <div className="min-h-screen bg-[#F4F6F8]">
@@ -69,86 +83,99 @@ export function ResultsPage({ data, onBack }: Props) {
           <div className="md:flex">
             {result.image && (
               <div className="md:w-2/5">
-                <img src={result.image} alt="Propiedad" className="w-full h-72 md:h-full object-cover" />
+                <img src={result.image} alt="" className="w-full h-72 md:h-full object-cover" />
               </div>
             )}
             <div className="p-6 md:w-3/5">
               <div className="text-sm text-[#0D9488] mb-1 flex items-center gap-1">
-                <MapPin className="w-3.5 h-3.5" /> {result.neighborhood} · {result.source || 'InfoCasas'}
+                <MapPin className="w-3.5 h-3.5" /> {result.neighborhood}
+                {result.department ? `, ${result.department}` : ''} · {result.source || 'InfoCasas'}
               </div>
               <h1 className="text-2xl font-bold text-[#134E4A] leading-tight mb-4">{result.title}</h1>
 
               <div className="grid grid-cols-2 gap-4 mb-4">
                 <div>
                   <div className="text-xs text-gray-500">Precio publicado</div>
-                  <div className="text-2xl font-bold text-[#134E4A]">{result.price ? `USD ${result.price.toLocaleString()}` : '-'}</div>
+                  <div className="text-2xl font-bold text-[#134E4A]">{money(result.price)}</div>
                 </div>
                 <div>
                   <div className="text-xs text-gray-500">Valor por m²</div>
-                  <div className="text-2xl font-bold text-[#0D9488]">{result.pricePerM2 ? `USD ${result.pricePerM2.toLocaleString()}` : '-'}</div>
+                  <div className="text-2xl font-bold text-[#0D9488]">{result.pricePerM2 ? `USD ${result.pricePerM2.toLocaleString('es-UY')}` : '—'}</div>
                 </div>
               </div>
 
               <div className="text-sm text-gray-600 mb-3">
-                {result.area ? `${result.area} m²` : 'Superficie no detectada'} · Promedio zona: USD {result.zoneAvg.toLocaleString()}/m²
+                {result.propertyType || 'Propiedad'} · {result.area ? `${result.area} m²` : 'Superficie no publicada'}
+                {result.bedrooms != null ? ` · ${result.bedrooms} dormitorios` : ''}
+                {result.bathrooms != null ? ` · ${result.bathrooms} baños` : ''}
+                {result.garage != null ? ` · garaje ${result.garage ? 'sí' : 'no'}` : ''}
               </div>
+              {result.address && <p className="text-sm text-gray-500 mb-3">{result.address}</p>}
 
-              <div className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium ${result.verdict === 'caro' ? 'bg-red-50 text-red-700' : result.verdict === 'barato' ? 'bg-green-50 text-green-700' : 'bg-teal-50 text-teal-700'}`}>
-                {result.verdict === 'caro' ? <AlertTriangle className="w-4 h-4" /> : <TrendingUp className="w-4 h-4" />}
-                {result.verdict === 'caro' && 'Precio por encima del promedio de zona'}
-                {result.verdict === 'justo' && 'Precio en línea con el mercado'}
-                {result.verdict === 'barato' && 'Precio por debajo del promedio (buena oportunidad)'}
-                <span className="ml-1 font-bold">Score {result.score}/100</span>
-              </div>
+              {valuation?.available ? (
+                <div className="inline-flex flex-col gap-1 px-3 py-2 rounded-lg text-sm bg-teal-50 text-teal-800">
+                  <span className="font-semibold">Estimado {money(valuation.estimatedUsd)} · mediana {money(valuation.medianUsdPerM2)}/m²</span>
+                  <span>
+                    {valuation.sampleSize} comparables · incertidumbre {valuation.uncertainty}
+                    {valuation.subjectVsEstimatePct != null
+                      ? ` · el precio está ${valuation.subjectVsEstimatePct > 0 ? 'arriba' : 'abajo'} ${Math.abs(valuation.subjectVsEstimatePct)}%`
+                      : ''}
+                  </span>
+                </div>
+              ) : (
+                <div className="inline-flex items-start gap-2 px-3 py-2 rounded-lg text-sm bg-amber-50 text-amber-800">
+                  <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+                  <span>{valuation?.reason || 'No hay muestra suficiente para estimar un precio.'}</span>
+                </div>
+              )}
 
-              <a href={result.url} target="_blank" rel="noopener" className="mt-4 inline-flex items-center gap-1 text-sm text-[#0D9488] hover:underline">
+              <a href={result.url} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex items-center gap-1 text-sm text-[#0D9488] hover:underline">
                 Ver publicación original <ExternalLink className="w-3.5 h-3.5" />
               </a>
             </div>
           </div>
         </div>
 
-        {/* Mapa gratuito */}
-        <PropertyMap center={center} neighborhood={result.neighborhood} radiusKm={1} />
+        <PropertyMap center={center} neighborhood={result.neighborhood} points={points} radiusKm={1} />
 
         <div className="bg-white rounded-2xl shadow-sm p-5 mb-6">
-          <h2 className="font-semibold text-[#134E4A] mb-3 flex items-center gap-2"><Info className="w-4 h-4" /> ¿Qué significan estos números?</h2>
-          <div className="grid md:grid-cols-3 gap-4 text-sm">
-            <div>
-              <div className="font-medium text-[#134E4A]">Score {result.score}/100</div>
-              <p className="text-gray-600 mt-1">Indica qué tan atractivo es el precio comparado con el promedio de la zona. Más alto = mejor oportunidad.</p>
-            </div>
-            <div>
-              <div className="font-medium text-[#134E4A]">USD/m²</div>
-              <p className="text-gray-600 mt-1">Precio dividido por los metros. Es la forma más justa de comparar propiedades de distinto tamaño.</p>
-            </div>
-            <div>
-              <div className="font-medium text-[#134E4A]">{diff !== null ? `${diff > 0 ? '+' : ''}${diff}% vs zona` : 'Comparación'}</div>
-              <p className="text-gray-600 mt-1">Diferencia porcentual contra el promedio de la zona. Negativo = más barato que la media.</p>
-            </div>
-          </div>
+          <h2 className="font-semibold text-[#134E4A] mb-3 flex items-center gap-2"><Info className="w-4 h-4" /> Cómo se armó</h2>
+          <p className="text-sm text-gray-600 leading-relaxed">
+            {result.search?.bandLowUsd != null && result.search.bandHighUsd != null
+              ? `Banda de precio usada: ${money(result.search.bandLowUsd)} – ${money(result.search.bandHighUsd)} (±25%). `
+              : ''}
+            Avisos leídos: {result.received ?? 0}. Descartados por precio {result.discarded?.price ?? 0}, por metros {result.discarded?.area ?? 0}, por estar a más de 3 km {result.discarded?.distance ?? 0}.
+            {result.search?.pages ? ` Páginas de InfoCasas: ${result.search.pages}.` : ''}
+          </p>
+          {result.limitations && (
+            <ul className="mt-3 text-xs text-gray-500 list-disc pl-4 space-y-1">
+              {result.limitations.map((line) => <li key={line}>{line}</li>)}
+            </ul>
+          )}
         </div>
 
-        {result.comparables && result.comparables.length > 0 && (
-          <div>
-            <h2 className="text-lg font-bold text-[#134E4A] mb-3">Propiedades cercanas en {result.neighborhood}</h2>
+        <div>
+          <h2 className="text-lg font-bold text-[#134E4A] mb-3">Comparables en la banda de precio</h2>
+          {result.comparables && result.comparables.length > 0 ? (
             <div className="space-y-3">
-              {result.comparables.map((c, i) => (
-                <div key={i} className="bg-white rounded-2xl shadow-sm overflow-hidden">
+              {result.comparables.map((c) => (
+                <div key={c.url || c.title} className="bg-white rounded-2xl shadow-sm overflow-hidden">
                   <div className="flex">
-                    {c.image && (
-                      <img src={c.image} alt={c.title} className="w-28 h-24 object-cover flex-shrink-0" />
-                    )}
-                    <div className="p-4 flex-1 flex justify-between items-start">
+                    {c.image && <img src={c.image} alt="" className="w-28 h-24 object-cover flex-shrink-0" />}
+                    <div className="p-4 flex-1 flex justify-between items-start gap-3">
                       <div>
-                        <div className="text-xs text-[#0D9488] mb-0.5">Similitud {c.similarity || 75}%</div>
+                        <div className="text-xs text-[#0D9488] mb-0.5">Similitud {c.similarity || 0}%</div>
                         <h3 className="font-semibold text-[#134E4A] text-sm">{c.title}</h3>
-                        <div className="text-xs text-gray-500 mt-0.5">{c.area} m² · {c.pricePerM2.toLocaleString()} USD/m²</div>
+                        <div className="text-xs text-gray-500 mt-0.5">
+                          {c.area} m² · {c.pricePerM2.toLocaleString('es-UY')} USD/m²
+                          {c.bedrooms != null ? ` · ${c.bedrooms} dorm` : ''}
+                          {c.distanceKm != null ? ` · ${c.distanceKm} km` : ''}
+                        </div>
                       </div>
                       <div className="text-right">
-                        <div className="font-bold text-[#134E4A]">USD {c.price.toLocaleString()}</div>
+                        <div className="font-bold text-[#134E4A]">{money(c.price)}</div>
                         {c.url && (
-                          <a href={c.url} target="_blank" rel="noopener" className="text-xs text-[#0D9488] hover:underline flex items-center gap-0.5 justify-end mt-1">
+                          <a href={c.url} target="_blank" rel="noopener noreferrer" className="text-xs text-[#0D9488] hover:underline flex items-center gap-0.5 justify-end mt-1">
                             Ver aviso <ExternalLink className="w-3 h-3" />
                           </a>
                         )}
@@ -158,11 +185,12 @@ export function ResultsPage({ data, onBack }: Props) {
                 </div>
               ))}
             </div>
-            <p className="mt-3 text-xs text-gray-400">
-              Avisos reales de InfoCasas en la zona. Los datos pueden variar.
-            </p>
-          </div>
-        )}
+          ) : (
+            <div className="bg-white rounded-2xl shadow-sm p-5 text-sm text-gray-600">
+              Ningún aviso quedó dentro de precio ±25%, metros similares y 3 km. No completamos la lista con ejemplos.
+            </div>
+          )}
+        </div>
       </main>
     </div>
   );

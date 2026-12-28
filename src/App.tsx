@@ -1,31 +1,8 @@
 import { useState } from 'react';
 import { Header, type ActiveView } from './components/Header.tsx';
 import { HeroAnalyzer } from './components/HeroAnalyzer.tsx';
-import { ResultsPage } from './components/ResultsPage.tsx';
+import { ResultsPage, type AnalysisResult } from './components/ResultsPage.tsx';
 import { Link2, Home, CheckCircle, ChevronDown } from 'lucide-react';
-
-type AnalysisResult = {
-  url: string;
-  title: string;
-  price: number | null;
-  area: number | null;
-  pricePerM2: number | null;
-  zoneAvg: number;
-  verdict: 'justo' | 'caro' | 'barato';
-  score: number;
-  neighborhood: string;
-  image: string | null;
-  source: string;
-  comparables: Array<{
-    title: string;
-    price: number;
-    area: number;
-    pricePerM2: number;
-    similarity: number;
-    url?: string;
-    image?: string | null;
-  }>;
-};
 
 export default function App() {
   const [activeView, setActiveView] = useState<ActiveView>('home');
@@ -60,11 +37,11 @@ export default function App() {
   };
 
   const faqs = [
-    { q: '¿CasasMatch es un servicio gratuito?', a: 'Sí. El análisis básico de un link es gratuito y no requiere registro.' },
-    { q: '¿Con qué sitios funciona?', a: 'Está preparado para links de InfoCasas y Mercado Libre Uruguay.' },
-    { q: '¿Qué datos guardan de mí?', a: 'Si no te registrás, no guardamos datos personales. Solo procesamos el link que pegás.' },
-    { q: '¿El análisis es una tasación oficial?', a: 'No. Es una estimación comparativa basada en datos de mercado públicos. No constituye una tasación formal.' },
-    { q: '¿Cumplen con las leyes de Uruguay?', a: 'Sí. Operamos bajo la Ley N° 18.331 de Protección de Datos Personales de Uruguay.' },
+    { q: '¿CasasMatch es un servicio gratuito?', a: 'Sí. El análisis de un link es gratuito y no requiere registro.' },
+    { q: '¿Con qué sitios funciona?', a: 'Por ahora solo publicaciones de venta de InfoCasas Uruguay. Mercado Libre, Gallito y Casasweb todavía no están integrados.' },
+    { q: '¿Qué datos guardan de mí?', a: 'No hay registro. No guardamos una cuenta ni el link que pegás.' },
+    { q: '¿El análisis es una tasación oficial?', a: 'No. Si hay al menos 3 avisos comparables, mostramos una mediana. Si no alcanza la muestra, no inventamos un precio.' },
+    { q: '¿Por qué a veces no aparecen propiedades?', a: 'Solo mostramos avisos reales dentro de ±25% del precio, metros parecidos y hasta 3 km. Un aviso muy barato o muy caro respecto de la zona puede quedar sin comparables.' },
   ];
 
   if (activeView === 'resultado' && result) {
@@ -107,23 +84,23 @@ export default function App() {
         <div className="max-w-5xl mx-auto px-6">
           <div className="text-center mb-12">
             <h2 className="text-3xl font-bold text-[#134E4A]">Cómo funciona</h2>
-            <p className="mt-2 text-gray-600">Tres pasos para saber si el precio es justo</p>
+            <p className="mt-2 text-gray-600">Tres pasos, con los datos que publica el aviso</p>
           </div>
           <div className="grid md:grid-cols-3 gap-8">
             <div className="bg-white p-6 rounded-2xl border border-gray-100 text-center">
               <div className="w-14 h-14 mx-auto bg-[#F0FDFA] rounded-full flex items-center justify-center mb-4"><Link2 className="w-7 h-7 text-[#0D9488]" /></div>
               <h3 className="font-semibold text-[#134E4A] mb-2">1. Pegá el link</h3>
-              <p className="text-sm text-gray-600">Copiá el enlace de un aviso de InfoCasas o Mercado Libre y pegalo en el campo de arriba.</p>
+              <p className="text-sm text-gray-600">Copiá el enlace de una publicación de venta de InfoCasas, de cualquier departamento.</p>
             </div>
             <div className="bg-white p-6 rounded-2xl border border-gray-100 text-center">
               <div className="w-14 h-14 mx-auto bg-[#FFF7ED] rounded-full flex items-center justify-center mb-4"><Home className="w-7 h-7 text-[#F97316]" /></div>
-              <h3 className="font-semibold text-[#134E4A] mb-2">2. Analizamos la zona</h3>
-              <p className="text-sm text-gray-600">Buscamos propiedades similares cercanas y calculamos el valor por metro cuadrado del mercado.</p>
+              <h3 className="font-semibold text-[#134E4A] mb-2">2. Buscamos avisos reales</h3>
+              <p className="text-sm text-gray-600">Leemos la ficha y avisos del mismo barrio, tipo y dormitorios. Precio ±25%, metros parecidos y hasta 3 km.</p>
             </div>
             <div className="bg-white p-6 rounded-2xl border border-gray-100 text-center">
               <div className="w-14 h-14 mx-auto bg-[#F0FDFA] rounded-full flex items-center justify-center mb-4"><CheckCircle className="w-7 h-7 text-[#0D9488]" /></div>
-              <h3 className="font-semibold text-[#134E4A] mb-2">3. Te damos el veredicto</h3>
-              <p className="text-sm text-gray-600">Te mostramos si el precio está por encima, en línea o por debajo del promedio de la zona.</p>
+              <h3 className="font-semibold text-[#134E4A] mb-2">3. Sin precios inventados</h3>
+              <p className="text-sm text-gray-600">Si hay al menos 3 comparables, mostramos una mediana. Si no, lo decimos y no completamos con ejemplos.</p>
             </div>
           </div>
         </div>
@@ -133,8 +110,8 @@ export default function App() {
         <div className="max-w-3xl mx-auto px-6 text-center">
           <h2 className="text-3xl font-bold text-[#134E4A]">Sobre nosotros</h2>
           <p className="mt-4 text-gray-600 leading-relaxed">
-            CasasMatch nació en Uruguay con un objetivo simple: ayudar a las personas a tomar mejores decisiones al comprar o alquilar una propiedad.<br /><br />
-            Somos un equipo uruguayo enfocado en transparencia y datos. No somos una inmobiliaria: somos una plataforma de análisis.
+            CasasMatch nació en Uruguay para comparar un aviso con otros avisos reales de la zona.<br /><br />
+            No somos una inmobiliaria y no reemplazamos una tasación. Si la muestra no alcanza, no estimamos un valor.
           </p>
         </div>
       </section>
@@ -144,7 +121,7 @@ export default function App() {
           <h2 className="text-3xl font-bold text-[#134E4A] text-center mb-10">Preguntas frecuentes</h2>
           <div className="space-y-3">
             {faqs.map((item, i) => (
-              <div key={i} className="bg-white border border-gray-100 rounded-xl overflow-hidden">
+              <div key={item.q} className="bg-white border border-gray-100 rounded-xl overflow-hidden">
                 <button onClick={() => setOpenFaq(openFaq === i ? null : i)} className="w-full flex items-center justify-between px-5 py-4 text-left font-medium text-[#134E4A]">
                   {item.q}
                   <ChevronDown className={`w-5 h-5 transition-transform ${openFaq === i ? 'rotate-180' : ''}`} />
@@ -153,14 +130,11 @@ export default function App() {
               </div>
             ))}
           </div>
-          <p className="mt-8 text-xs text-gray-400 text-center">
-            Información elaborada conforme a la Ley N° 18.331 de Protección de Datos Personales de Uruguay.
-          </p>
         </div>
       </section>
 
       <footer className="border-t border-gray-100 py-8 text-center text-sm text-gray-400">
-        CasasMatch · Uruguay · 2026 · Análisis Inmobiliario
+        CasasMatch · Uruguay · Análisis inmobiliario
       </footer>
     </div>
   );

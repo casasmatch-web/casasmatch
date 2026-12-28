@@ -1,218 +1,488 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node';
+import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method not allowed' });
+const ALLOWED = new Set(["www.infocasas.com.uy", "infocasas.com.uy"]);
+const MAX_BYTES = 1_800_000;
+const TIMEOUT_MS = 7_000;
+const MAX_PAGES = 2;
+
+function ipv4Blocked(ip: string): boolean {
+  const parts = ip.split(".").map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+  const [a, b, c] = parts as [number, number, number, number];
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
+  if (a === 198 && b === 51) return true;
+  if (a === 203 && b === 113) return true;
+  if (a >= 224) return true;
+  return false;
+}
+
+function ipBlocked(ip: string): boolean {
+  if (isIP(ip) === 4) return ipv4Blocked(ip);
+  if (isIP(ip) === 6) {
+    const lower = ip.toLowerCase();
+    const mapped = lower.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+    if (mapped) return ipv4Blocked(mapped[1]);
+    if (lower === "::" || lower === "::1") return true;
+    if (lower.startsWith("fc") || lower.startsWith("fd") || lower.startsWith("fe80") || lower.startsWith("ff")) return true;
+    return false;
   }
+  return true;
+}
 
-  const { url } = req.body as { url?: string };
-  if (!url || typeof url !== 'string') {
-    return res.status(400).json({ error: 'URL requerida' });
-  }
-
+function parseHttps(raw: string): URL {
+  let url: URL;
   try {
-    const response = await fetch(url, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; CasasMatch/1.0; +https://casasmatch.store)',
-        'Accept': 'text/html,application/xhtml+xml',
-      },
-    });
+    url = new URL(raw.trim());
+  } catch {
+    throw new Error("La URL no es válida.");
+  }
+  if (url.protocol !== "https:") throw new Error("Solo se aceptan links HTTPS.");
+  if (url.username || url.password) throw new Error("La URL no puede incluir credenciales.");
+  if (!ALLOWED.has(url.hostname.toLowerCase())) {
+    throw new Error("Por ahora solo se pueden analizar publicaciones de InfoCasas Uruguay.");
+  }
+  return url;
+}
 
-    if (!response.ok) {
-      return res.status(422).json({ error: 'No se pudo acceder al aviso' });
-    }
+function assertListing(raw: string): URL {
+  const url = parseHttps(raw);
+  if (!/\/\d+$/.test(url.pathname.replace(/\/$/, ""))) {
+    throw new Error("Pegá el link de una publicación, no de un listado.");
+  }
+  return url;
+}
 
-    const html = await response.text();
-    const base = extractPropertyData(html, url);
-
-    const comparables = await fetchComparablesFromNextData(base);
-
-    return res.status(200).json({ ...base, comparables });
-  } catch (err) {
-    console.error(err);
-    return res.status(500).json({ error: 'Error al analizar el link' });
+async function assertPublic(hostname: string) {
+  const records = await lookup(hostname, { all: true, verbatim: true });
+  if (!records.length || records.some((record) => ipBlocked(record.address))) {
+    throw new Error("Destino de red no permitido.");
   }
 }
 
-function extractNextData(html: string): any {
-  const m = html.match(/<script\s+id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/i);
-  if (!m) return null;
+async function readHtml(url: URL): Promise<{ html: string | null; location: string | null }> {
+  await assertPublic(url.hostname);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  let response: Response;
   try {
-    return JSON.parse(m[1]);
+    response = await fetch(url, {
+      redirect: "manual",
+      signal: controller.signal,
+      headers: {
+        "User-Agent": "CasasMatch/1.0 (+https://casasmatch.store)",
+        Accept: "text/html,application/xhtml+xml",
+      },
+    });
+  } catch {
+    throw new Error("No se pudo conectar con InfoCasas. Probá de nuevo.");
+  } finally {
+    clearTimeout(timer);
+  }
+  if (response.status >= 300 && response.status < 400) {
+    return { html: null, location: response.headers.get("location") };
+  }
+  if (!response.ok) throw new Error(`InfoCasas respondió ${response.status}.`);
+  const type = response.headers.get("content-type") || "";
+  if (!type.includes("text/html") && !type.includes("application/xhtml")) {
+    throw new Error("La respuesta no es una página HTML.");
+  }
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("Respuesta vacía.");
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_BYTES) {
+      await reader.cancel();
+      throw new Error("La página es demasiado grande.");
+    }
+    chunks.push(value);
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { html: new TextDecoder().decode(merged), location: null };
+}
+
+async function follow(start: URL): Promise<string> {
+  let current = start;
+  for (let hop = 0; hop < 4; hop += 1) {
+    const result = await readHtml(current);
+    if (result.html != null) return result.html;
+    if (!result.location) throw new Error("Redirección inválida.");
+    current = parseHttps(new URL(result.location, current).toString());
+  }
+  throw new Error("Demasiadas redirecciones.");
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+function num(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string") {
+    const n = Number(value.replace(/\./g, "").replace(",", "."));
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+function str(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function firstName(value: unknown): string | null {
+  if (Array.isArray(value) && value[0]) {
+    const rec = asRecord(value[0]);
+    return str(rec?.name) ?? str(value[0]);
+  }
+  return str(asRecord(value)?.name) ?? str(value);
+}
+
+function slugify(name: string): string {
+  return name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+function usdPrice(listing: Record<string, unknown>): number | null {
+  const direct = num(listing.price_amount_usd);
+  if (direct != null && direct > 0) return direct;
+  const price = asRecord(listing.price);
+  const name = str(asRecord(price?.currency)?.name) ?? "";
+  if (/u\$s|usd|dólar|dolar/i.test(name)) {
+    const amount = num(price?.amount);
+    return amount != null && amount > 0 ? amount : null;
+  }
+  return null;
+}
+
+function imageOf(listing: Record<string, unknown>): string | null {
+  const direct = str(listing.img);
+  if (direct) return direct;
+  if (!Array.isArray(listing.images) || !listing.images[0]) return null;
+  if (typeof listing.images[0] === "string") return listing.images[0];
+  const rec = asRecord(listing.images[0]);
+  return str(rec?.url) ?? str(rec?.src);
+}
+
+function extractNext(html: string): Record<string, unknown> | null {
+  const match = html.match(/<script\s+id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/i);
+  if (!match) return null;
+  try {
+    return JSON.parse(match[1]) as Record<string, unknown>;
   } catch {
     return null;
   }
 }
 
-function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371;
-  const dLat = (lat2 - lat1) * Math.PI / 180;
-  const dLon = (lon2 - lon1) * Math.PI / 180;
-  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180) * Math.cos(lat2*Math.PI/180) * Math.sin(dLon/2)**2;
-  return R * 2 * Math.asin(Math.sqrt(a));
+function pagePropsOf(html: string): Record<string, unknown> | null {
+  const next = extractNext(html);
+  return asRecord(asRecord(next?.props)?.pageProps);
 }
 
-async function fetchComparablesFromNextData(subject: any) {
-  const slugMap: Record<string, string> = {
-    'Malvín': 'malvin', 'Villa Colón': 'villa-colon', 'Punta Carretas': 'punta-carretas',
-    'Parque Rodó': 'parque-rodo', 'Cordón': 'cordon', 'Pocitos Nuevo': 'pocitos',
-    'Buceo': 'bucero', 'Pocitos': 'pocitos', 'Centro': 'centro', 'Carrasco': 'carrasco',
-  };
+function listingFrom(props: Record<string, unknown>): Record<string, unknown> | null {
+  const fetched = asRecord(asRecord(props.fetchResult)?.property);
+  if (fetched && (str(fetched.title) || num(fetched.price_amount_usd))) return fetched;
+  const data = asRecord(props.data);
+  if (data && (str(data.title) || num(data.price_amount_usd))) return data;
+  return null;
+}
 
-  const neighborhood = subject.neighborhood || 'Malvín';
-  const slug = slugMap[neighborhood] || neighborhood.toLowerCase().replace(/\s+/g, '-').normalize('NFD').replace(/[\u0300-\u036f]/g, '') || 'malvin';
-  const searchUrl = `https://www.infocasas.com.uy/venta/apartamentos/montevideo/${slug}`;
+function searchRows(props: Record<string, unknown>): { rows: Record<string, unknown>[]; hasMore: boolean } {
+  const search = asRecord(asRecord(props.fetchResult)?.searchFast);
+  const data = search?.data;
+  const rows = Array.isArray(data) ? (data.filter((item) => asRecord(item)) as Record<string, unknown>[]) : [];
+  return { rows, hasMore: asRecord(search?.paginatorInfo)?.hasMorePages === true };
+}
+
+function haversine(aLat: number, aLng: number, bLat: number, bLng: number): number {
+  const r = 6371;
+  const dLat = ((bLat - aLat) * Math.PI) / 180;
+  const dLng = ((bLng - aLng) * Math.PI) / 180;
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((aLat * Math.PI) / 180) * Math.cos((bLat * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+  return r * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+function bedroomSlug(bedrooms: number | null): string | null {
+  if (bedrooms == null || bedrooms > 6) return null;
+  if (bedrooms <= 0) return "monoambiente";
+  if (bedrooms === 1) return "1-dormitorio";
+  return `${bedrooms}-dormitorios`;
+}
+
+type Subject = {
+  id: string | null;
+  title: string;
+  price: number | null;
+  area: number | null;
+  bedrooms: number | null;
+  bathrooms: number | null;
+  garage: boolean | null;
+  lat: number | null;
+  lng: number | null;
+  neighborhood: string | null;
+  department: string | null;
+  propertyType: string | null;
+  operation: string | null;
+  image: string | null;
+  address: string | null;
+  expenses: number | null;
+  expensesCurrency: string | null;
+};
+
+function toSubject(listing: Record<string, unknown>): Subject {
+  const locations = asRecord(listing.locations);
+  const expenses = asRecord(listing.commonExpenses);
+  const garage = num(listing.garage);
+  const typeName =
+    firstName(listing.property_type) ??
+    (num(listing.typeID) === 1 ? "Casa" : num(listing.typeID) === 2 ? "Apartamento" : null);
+  return {
+    id: listing.id != null ? String(listing.id) : null,
+    title: str(listing.title) ?? "Propiedad",
+    price: usdPrice(listing),
+    area: num(listing.m2) ?? num(listing.m2Built) ?? num(listing.m2apto),
+    bedrooms: num(listing.bedrooms),
+    bathrooms: num(listing.bathrooms),
+    garage: garage == null ? null : garage > 0,
+    lat: num(listing.latitude),
+    lng: num(listing.longitude),
+    neighborhood: firstName(locations?.neighbourhood) ?? firstName(locations?.neighborhood),
+    department: firstName(locations?.state),
+    propertyType: typeName,
+    operation: firstName(listing.operation_type) ?? str(listing.operation_type),
+    image: imageOf(listing),
+    address: listing.showAddress === false ? null : str(listing.address),
+    expenses: num(expenses?.amount),
+    expensesCurrency: str(asRecord(expenses?.currency)?.name),
+  };
+}
+
+function searchRoots(subject: Subject): string[] {
+  if (subject.operation && /alquiler/i.test(subject.operation)) return [];
+  const dept = slugify(subject.department || "");
+  if (!dept) return [];
+  const kind = subject.propertyType && /\bcasa\b/i.test(subject.propertyType) ? "casas" : "apartamentos";
+  const hood = subject.neighborhood ? `/${slugify(subject.neighborhood)}` : "";
+  const base = `https://www.infocasas.com.uy/venta/${kind}/${dept}${hood}`;
+  const bed = bedroomSlug(subject.bedrooms);
+  return bed ? [`${base}/${bed}`, base] : [base];
+}
+
+function score(subject: Subject, rows: Record<string, unknown>[]) {
+  const discarded = { price: 0, area: 0, distance: 0, self: 0, incomplete: 0 };
+  const kept: Array<Record<string, unknown>> = [];
+  for (const row of rows) {
+    const id = row.id != null ? String(row.id) : "";
+    if (subject.id && id === subject.id) {
+      discarded.self += 1;
+      continue;
+    }
+    const price = usdPrice(row);
+    const area = num(row.m2) ?? num(row.m2Built) ?? num(row.m2apto);
+    const link = str(row.link);
+    if (!price || price < 10000 || !area || area < 15 || !link) {
+      discarded.incomplete += 1;
+      continue;
+    }
+    const lat = num(row.latitude);
+    const lng = num(row.longitude);
+    let distanceKm: number | null = null;
+    if (subject.lat != null && subject.lng != null && lat != null && lng != null) {
+      distanceKm = haversine(subject.lat, subject.lng, lat, lng);
+      if (distanceKm > 3) {
+        discarded.distance += 1;
+        continue;
+      }
+    }
+    if (subject.price) {
+      const ratio = price / subject.price;
+      if (ratio < 0.75 || ratio > 1.25) {
+        discarded.price += 1;
+        continue;
+      }
+    }
+    if (subject.area) {
+      const ratio = area / subject.area;
+      if (ratio < 0.65 || ratio > 1.4) {
+        discarded.area += 1;
+        continue;
+      }
+    }
+    const beds = num(row.bedrooms);
+    let similarity = 48;
+    if (distanceKm != null) similarity += distanceKm <= 1 ? 22 : distanceKm <= 2 ? 12 : 4;
+    if (subject.price) {
+      const ratio = price / subject.price;
+      similarity += ratio >= 0.9 && ratio <= 1.1 ? 18 : 8;
+    }
+    if (subject.bedrooms != null && beds === subject.bedrooms) similarity += 10;
+    kept.push({
+      title: (str(row.title) ?? "Propiedad").slice(0, 80),
+      price,
+      area,
+      bedrooms: beds,
+      pricePerM2: Math.round(price / area),
+      similarity: Math.min(98, similarity),
+      url: link.startsWith("http") ? link : `https://www.infocasas.com.uy${link.startsWith("/") ? "" : "/"}${link}`,
+      image: imageOf(row),
+      lat,
+      lng,
+      distanceKm: distanceKm == null ? null : Math.round(distanceKm * 10) / 10,
+    });
+  }
+  kept.sort((a, b) => Number(b.similarity) - Number(a.similarity));
+  return { kept: kept.slice(0, 8), discarded };
+}
+
+function median(values: number[]): number | null {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+}
+
+async function loadRoot(root: string, subject: Subject) {
+  const rows: Record<string, unknown>[] = [];
+  const seen = new Set<string>();
+  let pages = 0;
+  for (let page = 1; page <= MAX_PAGES; page += 1) {
+    const url = page === 1 ? root : `${root}/pagina${page}`;
+    const html = await follow(parseHttps(url));
+    pages += 1;
+    const props = pagePropsOf(html);
+    const bundle = props ? searchRows(props) : { rows: [], hasMore: false };
+    for (const row of bundle.rows) {
+      const key = row.id != null ? String(row.id) : str(row.link) || "";
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      rows.push(row);
+    }
+    if (!bundle.hasMore || score(subject, rows).kept.length >= 6) break;
+  }
+  return { rows, pages };
+}
+
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
+  const body = typeof req.body === "string" ? safeJson(req.body) : req.body;
+  const url = body && typeof body.url === "string" ? body.url.trim() : "";
+  if (!url || url.length > 500) return res.status(400).json({ error: "URL requerida" });
 
   try {
-    const res = await fetch(searchUrl, {
-      headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': 'text/html' },
+    const html = await follow(assertListing(url));
+    const props = pagePropsOf(html);
+    const raw = props ? listingFrom(props) : null;
+    if (!raw) return res.status(422).json({ error: "No se pudieron leer los datos de la publicación." });
+    const subject = toSubject(raw);
+
+    const limitations = [
+      "Solo está integrado InfoCasas. Mercado Libre, Gallito y Casasweb no se consultan.",
+      "No se abre cada comparable para comprobar si sigue vigente.",
+    ];
+    const roots = searchRoots(subject);
+    let rows: Record<string, unknown>[] = [];
+    let pages = 0;
+    let usedUrl: string | null = null;
+    if (!roots.length) {
+      limitations.push(
+        subject.operation && /alquiler/i.test(subject.operation)
+          ? "Esta versión compara ventas. El aviso es de alquiler."
+          : "La ficha no trae departamento, así que no se buscó la zona.",
+      );
+    } else {
+      for (const root of roots) {
+        try {
+          const loaded = await loadRoot(root, subject);
+          rows = loaded.rows;
+          pages = loaded.pages;
+          usedUrl = root;
+          if (rows.length) break;
+        } catch {
+          limitations.push("No se pudo leer una de las búsquedas de la zona.");
+        }
+      }
+    }
+
+    const { kept, discarded } = score(subject, rows);
+    const perM2 = kept.map((item) => Number(item.pricePerM2)).filter((n) => n > 0);
+    const mid = median(perM2);
+    const enough = kept.length >= 3 && mid != null && subject.area != null;
+    const estimated = enough ? Math.round(mid! * subject.area!) : null;
+    const vs = estimated && subject.price ? Math.round(((subject.price - estimated) / estimated) * 100) : null;
+
+    return res.status(200).json({
+      url,
+      title: subject.title,
+      price: subject.price,
+      area: subject.area,
+      bedrooms: subject.bedrooms,
+      bathrooms: subject.bathrooms,
+      garage: subject.garage,
+      pricePerM2: subject.price && subject.area ? Math.round(subject.price / subject.area) : null,
+      neighborhood: subject.neighborhood || "Barrio no publicado",
+      department: subject.department,
+      address: subject.address,
+      image: subject.image,
+      lat: subject.lat,
+      lng: subject.lng,
+      source: "InfoCasas",
+      propertyType: subject.propertyType,
+      operation: subject.operation,
+      expenses: subject.expenses,
+      expensesCurrency: subject.expensesCurrency,
+      comparables: kept,
+      discarded,
+      received: rows.length,
+      search: {
+        url: usedUrl,
+        pages,
+        bandLowUsd: subject.price ? Math.round(subject.price * 0.75) : null,
+        bandHighUsd: subject.price ? Math.round(subject.price * 1.25) : null,
+      },
+      valuation: {
+        available: Boolean(enough),
+        reason: enough
+          ? "Mediana de USD/m² de los comparables que pasaron los filtros, por los m² de la ficha."
+          : "Menos de 3 comparables válidos. No se estima un valor para no inventar un precio.",
+        sampleSize: kept.length,
+        estimatedUsd: estimated,
+        medianUsdPerM2: mid ? Math.round(mid) : null,
+        subjectVsEstimatePct: vs,
+        uncertainty: kept.length >= 6 && kept.every((item) => item.distanceKm != null) ? "media" : "alta",
+      },
+      limitations,
     });
-    if (!res.ok) return [];
-
-    const html = await res.text();
-    const next = extractNextData(html);
-    if (!next) return [];
-
-    const listings = next?.props?.pageProps?.fetchResult?.searchFast?.data || [];
-
-    const subjectPrice = subject.price || 0;
-    const subjectArea = subject.area || 0;
-    const subjectBeds = subject.bedrooms || 0;
-    const subjectLat = subject.lat;
-    const subjectLng = subject.lng;
-
-    const scored = listings.map((item: any) => {
-      const price = Number(item.price_amount_usd || item.price?.amount || 0);
-      const area = Number(item.m2 || item.m2Built || item.m2apto || 0);
-      const beds = Number(item.bedrooms || item.rooms || 0);
-      const lat = item.latitude;
-      const lng = item.longitude;
-
-      let score = 40;
-      let distanceKm: number | null = null;
-
-      // Distancia (máx 3 km)
-      if (subjectLat && subjectLng && lat && lng) {
-        distanceKm = haversineKm(subjectLat, subjectLng, lat, lng);
-        if (distanceKm > 3) return null;
-        if (distanceKm <= 1) score += 20;
-        else if (distanceKm <= 2) score += 10;
-        else score += 3;
-      }
-
-      // Precio: ±25% (80k → 60k–100k)
-      if (subjectPrice && price) {
-        const ratio = price / subjectPrice;
-        if (ratio < 0.75 || ratio > 1.25) return null;
-        if (ratio >= 0.9 && ratio <= 1.1) score += 25;
-        else score += 10;
-      }
-
-      // Metraje: ±30%
-      if (subjectArea && area) {
-        const ratio = area / subjectArea;
-        if (ratio < 0.7 || ratio > 1.4) return null;
-        if (ratio >= 0.85 && ratio <= 1.15) score += 15;
-        else score += 5;
-      }
-
-      // Dormitorios (no descarta, solo suma)
-      if (subjectBeds && beds) {
-        if (beds === subjectBeds) score += 15;
-        else if (Math.abs(beds - subjectBeds) === 1) score += 6;
-      }
-
-      const img = item.img || (Array.isArray(item.images) && item.images[0]?.url) || null;
-      const link = item.link || null;
-      const fullUrl = link ? (link.startsWith('http') ? link : `https://www.infocasas.com.uy${link}`) : null;
-
-      return {
-        title: (item.title || 'Apartamento').slice(0, 70),
-        price,
-        area,
-        bedrooms: beds || null,
-        pricePerM2: area && price ? Math.round(price / area) : 0,
-        similarity: Math.min(98, score),
-        url: fullUrl,
-        image: img,
-        distanceKm: distanceKm ? Math.round(distanceKm * 10) / 10 : null,
-      };
-    }).filter(Boolean);
-
-    return scored.sort((a: any, b: any) => b.similarity - a.similarity).slice(0, 8);
-  } catch {
-    return [];
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Error al analizar el link";
+    return res.status(422).json({ error: message });
   }
 }
 
-function extractPropertyData(html: string, url: string) {
-  const isInfoCasas = url.includes('infocasas');
-  const isML = url.includes('mercadolibre');
-
-  const next = extractNextData(html);
-  const listing = next?.props?.pageProps?.fetchResult?.property || {};
-
-  const priceMatch = html.match(/U\$S\s*([\d.]+)/i);
-  const areaMatch = html.match(/(\d+)\s*m²/i);
-  const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
-
-  let neighborhood = 'Montevideo';
-  const locs = listing.locations;
-  if (locs?.neighborhood?.name) neighborhood = locs.neighborhood.name;
-  else {
-    const locMatch = html.match(/(Pocitos|Malvín|Cordón|Centro|Villa Colón|Lezica|Buceo|Punta Carretas|Carrasco|Parque Rodó)/i);
-    if (locMatch) neighborhood = locMatch[1];
+function safeJson(raw: string): { url?: string } | null {
+  try {
+    return JSON.parse(raw) as { url?: string };
+  } catch {
+    return null;
   }
-
-  const imageMatch = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
-
-  const price = listing.price_amount_usd || listing.price?.amount || (priceMatch ? parseFloat(priceMatch[1].replace(/\./g, '')) : null);
-  const area = listing.m2 || listing.m2Built || (areaMatch ? parseInt(areaMatch[1], 10) : null);
-  const bedrooms = listing.bedrooms || listing.rooms || null;
-  const title = listing.title || (titleMatch ? titleMatch[1].replace(/\s+/g, ' ').trim() : 'Propiedad');
-  const image = listing.img || imageMatch?.[1] || null;
-  const lat = listing.latitude || null;
-  const lng = listing.longitude || null;
-
-  const pricePerM2 = price && area ? Math.round(Number(price) / Number(area)) : null;
-
-  const zoneAverages: Record<string, number> = {
-    'Pocitos': 4200, 'Punta Carretas': 4500, 'Cordón': 3900, 'Centro': 3200,
-    'Malvín': 3600, 'Buceo': 3800, 'Villa Colón': 2200, 'Lezica': 2100,
-    'Parque Rodó': 3700, 'Tres Cruces': 3400, 'Carrasco': 4800, 'default': 3500,
-  };
-
-  const zoneAvg = zoneAverages[neighborhood] || zoneAverages.default;
-  let verdict: 'justo' | 'caro' | 'barato' = 'justo';
-  let score = 70;
-
-  if (pricePerM2 && zoneAvg) {
-    const ratio = pricePerM2 / zoneAvg;
-    if (ratio > 1.15) {
-      verdict = 'caro';
-      score = Math.max(40, Math.round(100 - (ratio - 1) * 200));
-    } else if (ratio < 0.85) {
-      verdict = 'barato';
-      score = Math.min(95, Math.round(70 + (1 - ratio) * 150));
-    } else {
-      score = Math.round(70 + (1 - Math.abs(ratio - 1)) * 20);
-    }
-  }
-
-  return {
-    url,
-    title: String(title).slice(0, 80),
-    price: price ? Number(price) : null,
-    area: area ? Number(area) : null,
-    bedrooms,
-    pricePerM2,
-    zoneAvg,
-    verdict,
-    score,
-    neighborhood,
-    image,
-    lat,
-    lng,
-    source: isInfoCasas ? 'InfoCasas' : isML ? 'Mercado Libre' : 'Otro',
-  };
 }
