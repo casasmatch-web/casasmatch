@@ -22,7 +22,10 @@ interface Point {
   lat: number;
   lng: number;
   title: string;
+  group?: 1 | 2 | 3;
 }
+
+const COLORS = { 1: "#0D9488", 2: "#1D4ED8", 3: "#94A3B8" };
 
 interface Props {
   center: [number, number] | null;
@@ -63,20 +66,23 @@ export function PropertyMap({ center, neighborhood, points = [], radiusKm = 1 }:
             radius={radiusKm * 1000}
             pathOptions={{ color: '#0D9488', fillColor: '#0D9488', fillOpacity: 0.08, weight: 1 }}
           />
-          {points.map((point) => (
+          {points.map((point) => {
+            const color = COLORS[point.group || 3];
+            return (
             <CircleMarker
-              key={`${point.lat}-${point.lng}-${point.title}`}
+              key={`${point.group}-${point.lat}-${point.lng}-${point.title}`}
               center={[point.lat, point.lng]}
-              radius={7}
-              pathOptions={{ color: '#F97316', fillColor: '#F97316', fillOpacity: 0.9 }}
+              radius={point.group === 1 ? 7 : 5}
+              pathOptions={{ color, fillColor: color, fillOpacity: 0.9 }}
             >
               <Popup>{point.title}</Popup>
             </CircleMarker>
-          ))}
+            );
+          })}
         </MapContainer>
       </div>
       <p className="px-5 py-2 text-xs text-gray-400">
-        Coordenadas publicadas en la ficha. El círculo marca 1 km. Los puntos naranjas son comparables con GPS.
+        Coordenadas publicadas en la ficha. Verde: muy similar. Azul: útil. Gris: referencia. El círculo es el radio elegido.
       </p>
     </div>
   );

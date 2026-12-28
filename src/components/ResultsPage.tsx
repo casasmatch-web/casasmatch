@@ -1,60 +1,11 @@
+import { useMemo, useState } from 'react';
 import { MapPin, AlertTriangle, ArrowLeft, ExternalLink, Info } from 'lucide-react';
 import { PropertyMap } from './PropertyMap.tsx';
-
-export interface Comparable {
-  title: string;
-  price: number;
-  area: number;
-  bedrooms?: number | null;
-  pricePerM2: number;
-  similarity?: number;
-  url?: string;
-  image?: string | null;
-  lat?: number | null;
-  lng?: number | null;
-  distanceKm?: number | null;
-  source?: string;
-}
-
-export interface AnalysisResult {
-  url: string;
-  title: string;
-  price: number | null;
-  area: number | null;
-  bedrooms?: number | null;
-  bathrooms?: number | null;
-  garage?: boolean | null;
-  pricePerM2: number | null;
-  neighborhood: string;
-  department?: string | null;
-  address?: string | null;
-  image?: string | null;
-  source?: string;
-  lat?: number | null;
-  lng?: number | null;
-  propertyType?: string | null;
-  operation?: string | null;
-  expenses?: number | null;
-  expensesCurrency?: string | null;
-  comparables?: Comparable[];
-  discarded?: { price: number; area: number; distance: number; self: number; incomplete: number };
-  received?: number;
-  search?: { url: string | null; pages: number; bandLowUsd: number | null; bandHighUsd: number | null; totalInZone?: number | null };
-  valuation?: {
-    available: boolean;
-    reason: string;
-    sampleSize: number;
-    estimatedUsd: number | null;
-    medianUsdPerM2: number | null;
-    subjectVsEstimatePct: number | null;
-    uncertainty: string;
-  };
-  limitations?: string[];
-  portals?: { id: string; status: string; note: string }[];
-}
+import { cell, differences, radiusCounts, triText, type Classified, type Listing } from '../lib/market.ts';
+import type { SearchState } from '../lib/runSearch.ts';
 
 interface Props {
-  data: AnalysisResult;
+  data: SearchState;
   onBack: () => void;
 }
 
@@ -63,13 +14,48 @@ function money(value: number | null | undefined) {
   return `USD ${value.toLocaleString('es-UY')}`;
 }
 
+const GROUP_LABEL = {
+  1: 'Muy similares',
+  2: 'Útiles',
+  3: 'Referencias',
+} as const;
+
 export function ResultsPage({ data, onBack }: Props) {
-  const result = data;
-  const center = result.lat != null && result.lng != null ? [result.lat, result.lng] as [number, number] : null;
-  const valuation = result.valuation;
-  const points = (result.comparables || [])
-    .filter((item) => item.lat != null && item.lng != null)
-    .map((item) => ({ lat: item.lat as number, lng: item.lng as number, title: item.title }));
+  const [group, setGroup] = useState<1 | 2 | 3>(1);
+  const [radius, setRadius] = useState<1 | 2 | 3>(1);
+  const subject = data.subject;
+  const counts = useMemo(() => ({
+    1: data.items.filter((item) => item.group === 1).length,
+    2: data.items.filter((item) => item.group === 2).length,
+    3: data.items.filter((item) => item.group === 3).length,
+    4: data.items.filter((item) => item.group === 4).length,
+  }), [data.items]);
+  const visible = data.items
+    .filter((item) => item.group === group)
+    .sort((a, b) => (a.distanceKm ?? 99) - (b.distanceKm ?? 99));
+  const radii = radiusCounts(subject, data.items);
+  const center = subject.lat != null && subject.lng != null ? [subject.lat, subject.lng] as [number, number] : null;
+  const points = data.items
+    .filter((item) => item.group !== 4 && item.lat != null && item.lng != null && Math.abs(item.lat) > 30)
+    .filter((item) => item.distanceKm == null || item.distanceKm <= radius)
+    .map((item) => ({ lat: item.lat as number, lng: item.lng as number, title: item.title, group: item.group as 1 | 2 | 3 }));
+  const columns = [subject, ...data.items.filter((item) => item.group === 1).slice(0, 3)];
+  const rows: { label: string; key: keyof Listing }[] = [
+    { label: 'Precio', key: 'price' },
+    { label: 'Barrio', key: 'neighborhood' },
+    { label: 'Superficie', key: 'area' },
+    { label: 'Exterior declarado', key: 'areaExterior' },
+    { label: 'Dormitorios', key: 'bedrooms' },
+    { label: 'Baños', key: 'bathrooms' },
+    { label: 'Garaje', key: 'garage' },
+    { label: 'Ascensor', key: 'elevator' },
+    { label: 'Balcón', key: 'balcony' },
+    { label: 'Terraza', key: 'terrace' },
+    { label: 'Patio', key: 'patio' },
+    { label: 'Piso', key: 'floor' },
+    { label: 'Gastos comunes', key: 'expenses' },
+    { label: 'Disposición', key: 'disposition' },
+  ];
 
   return (
     <div className="min-h-screen bg-[#F4F6F8]">
@@ -81,130 +67,193 @@ export function ResultsPage({ data, onBack }: Props) {
       </header>
 
       <main className="max-w-5xl mx-auto px-4 py-6">
+        {data.progress && (
+          <div className="mb-4 rounded-xl bg-[#134E4A] text-white px-4 py-3 text-sm">{data.progress}. Los grupos se actualizan con lo ya leído.</div>
+        )}
+
         <div className="bg-white rounded-2xl shadow-sm overflow-hidden mb-6">
           <div className="md:flex">
-            {result.image && (
+            {subject.image && (
               <div className="md:w-2/5">
-                <img src={result.image} alt="" className="w-full h-72 md:h-full object-cover" />
+                <img src={subject.image} alt="" className="w-full h-72 md:h-full object-cover" />
               </div>
             )}
             <div className="p-6 md:w-3/5">
               <div className="text-sm text-[#0D9488] mb-1 flex items-center gap-1">
-                <MapPin className="w-3.5 h-3.5" /> {result.neighborhood}
-                {result.department ? `, ${result.department}` : ''} · {result.source || 'InfoCasas'}
+                <MapPin className="w-3.5 h-3.5" /> {subject.neighborhood || 'Barrio no publicado'}
+                {subject.department ? `, ${subject.department}` : ''} · {subject.source}
               </div>
-              <h1 className="text-2xl font-bold text-[#134E4A] leading-tight mb-4">{result.title}</h1>
-
+              <h1 className="text-2xl font-bold text-[#134E4A] leading-tight mb-4">{subject.title}</h1>
               <div className="grid grid-cols-2 gap-4 mb-4">
                 <div>
                   <div className="text-xs text-gray-500">Precio publicado</div>
-                  <div className="text-2xl font-bold text-[#134E4A]">{money(result.price)}</div>
+                  <div className="text-2xl font-bold text-[#134E4A]">{money(subject.price)}</div>
                 </div>
                 <div>
                   <div className="text-xs text-gray-500">Valor por m²</div>
-                  <div className="text-2xl font-bold text-[#0D9488]">{result.pricePerM2 ? `USD ${result.pricePerM2.toLocaleString('es-UY')}` : '—'}</div>
+                  <div className="text-2xl font-bold text-[#0D9488]">{subject.price && subject.area ? money(Math.round(subject.price / subject.area)) : '—'}</div>
                 </div>
               </div>
-
               <div className="text-sm text-gray-600 mb-3">
-                {result.propertyType || 'Propiedad'} · {result.area ? `${result.area} m²` : 'Superficie no publicada'}
-                {result.bedrooms != null ? ` · ${result.bedrooms} dormitorios` : ''}
-                {result.bathrooms != null ? ` · ${result.bathrooms} baños` : ''}
-                {result.garage != null ? ` · garaje ${result.garage ? 'sí' : 'no'}` : ''}
+                {subject.propertyType || 'Propiedad'} · {subject.area ? `${subject.area} m²` : 'Superficie no publicada'}
+                {subject.bedrooms != null ? ` · ${subject.bedrooms} dormitorios` : ''}
+                {subject.bathrooms != null ? ` · ${subject.bathrooms} baños` : ''}
+                {` · garaje ${triText(subject.garage).toLowerCase()}`}
+                {` · ascensor ${triText(subject.elevator).toLowerCase()}`}
               </div>
-              {result.address && <p className="text-sm text-gray-500 mb-3">{result.address}</p>}
-
-              {valuation?.available ? (
+              {subject.address && <p className="text-sm text-gray-500 mb-3">{subject.address}</p>}
+              {data.valuation.available ? (
                 <div className="inline-flex flex-col gap-1 px-3 py-2 rounded-lg text-sm bg-teal-50 text-teal-800">
-                  <span className="font-semibold">Mediana de avisos parecidos {money(valuation.estimatedUsd)} · {money(valuation.medianUsdPerM2)}/m²</span>
-                  <span>
-                    {valuation.sampleSize} comparables · incertidumbre {valuation.uncertainty}
-                    {valuation.subjectVsEstimatePct != null
-                      ? ` · el precio está ${valuation.subjectVsEstimatePct > 0 ? 'arriba' : 'abajo'} ${Math.abs(valuation.subjectVsEstimatePct)}%`
-                      : ''}
-                  </span>
+                  <span className="font-semibold">Mediana de muy similares {money(data.valuation.estimatedUsd)} · {money(data.valuation.medianUsdPerM2)}/m²</span>
+                  <span>{data.valuation.sampleSize} comparables · incertidumbre {data.valuation.uncertainty}</span>
                 </div>
               ) : (
                 <div className="inline-flex items-start gap-2 px-3 py-2 rounded-lg text-sm bg-amber-50 text-amber-800">
                   <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
-                  <span>{valuation?.reason || 'No hay muestra suficiente para estimar un precio.'}</span>
+                  <span>{data.valuation.reason}</span>
                 </div>
               )}
-
-              <a href={result.url} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex items-center gap-1 text-sm text-[#0D9488] hover:underline">
+              <a href={subject.url} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex items-center gap-1 text-sm text-[#0D9488] hover:underline">
                 Ver publicación original <ExternalLink className="w-3.5 h-3.5" />
               </a>
             </div>
           </div>
         </div>
 
-        <PropertyMap center={center} neighborhood={result.neighborhood} points={points} radiusKm={1} />
-
         <div className="bg-white rounded-2xl shadow-sm p-5 mb-6">
-          <h2 className="font-semibold text-[#134E4A] mb-3 flex items-center gap-2"><Info className="w-4 h-4" /> Cómo se armó</h2>
-          <p className="text-sm text-gray-600 leading-relaxed">
-            {result.search?.totalInZone
-              ? `En ${result.neighborhood} hay ${result.search.totalInZone.toLocaleString('es-UY')} avisos de este tipo. `
-              : ''}
-            {result.search?.bandLowUsd != null && result.search.bandHighUsd != null
-              ? `Similares son solo los que cuestan entre ${money(result.search.bandLowUsd)} y ${money(result.search.bandHighUsd)}, tienen metros parecidos y están a menos de 3 km. `
-              : ''}
-            De los leídos, se descartaron {result.discarded?.price ?? 0} por precio, {result.discarded?.area ?? 0} por metros y {result.discarded?.distance ?? 0} por distancia.
+          <h2 className="font-semibold text-[#134E4A] mb-3 flex items-center gap-2"><Info className="w-4 h-4" /> Qué se consultó</h2>
+          <div className="space-y-3">
+            {data.coverage.map((item) => (
+              <div key={`${item.portal}-${item.location}`} className="text-sm text-gray-600 border-b border-gray-100 pb-3 last:border-0">
+                <div className="font-medium text-[#134E4A]">{item.portal} · {item.location}</div>
+                <div>
+                  {item.announced != null ? `El portal anuncia ${item.announced.toLocaleString('es-UY')}. ` : 'El portal no informó un total. '}
+                  Páginas leídas: {item.pagesConsulted}{item.pagesAnnounced ? ` de ${item.pagesAnnounced}` : ''}.
+                  {' '}Encontrados: {item.found}. Fichas abiertas: {item.opened}.
+                </div>
+                {item.pending && <div className="text-amber-700">{item.pending}</div>}
+                {item.errors.map((error) => <div key={error} className="text-red-600">{error}</div>)}
+              </div>
+            ))}
+          </div>
+          <p className="mt-3 text-sm text-gray-600">
+            Muy similares: {counts[1]}. Útiles: {counts[2]}. Referencias: {counts[3]}. No comparables: {counts[4]}.
+            La estimación usa solo los muy similares. {data.valuation.reason}
           </p>
-          {result.limitations && result.limitations.length > 0 && (
-            <ul className="mt-3 text-xs text-gray-500 list-disc pl-4 space-y-1">
-              {result.limitations.map((line) => <li key={line}>{line}</li>)}
-            </ul>
-          )}
-          {result.portals && result.portals.length > 0 && (
-            <ul className="mt-3 text-xs text-gray-500 space-y-1">
-              {result.portals.map((portal) => (
-                <li key={portal.id}>
-                  <span className="font-medium text-[#134E4A]">{portal.id}:</span> {portal.status === 'no_integrado' ? 'no integrado. ' : ''}{portal.note}
-                </li>
-              ))}
-            </ul>
-          )}
+          <ul className="mt-3 text-xs text-gray-500 list-disc pl-4 space-y-1">
+            {data.limitations.map((line) => <li key={line}>{line}</li>)}
+          </ul>
         </div>
 
-        <div>
-          <h2 className="text-lg font-bold text-[#134E4A] mb-3">Comparables en la banda de precio</h2>
-          {result.comparables && result.comparables.length > 0 ? (
-            <div className="space-y-3">
-              {result.comparables.map((c) => (
-                <div key={c.url || c.title} className="bg-white rounded-2xl shadow-sm overflow-hidden">
-                  <div className="flex">
-                    {c.image && <img src={c.image} alt="" className="w-28 h-24 object-cover flex-shrink-0" />}
-                    <div className="p-4 flex-1 flex justify-between items-start gap-3">
-                      <div>
-                        <div className="text-xs text-[#0D9488] mb-0.5">{c.source || 'InfoCasas'} · similitud {c.similarity || 0}%</div>
-                        <h3 className="font-semibold text-[#134E4A] text-sm">{c.title}</h3>
-                        <div className="text-xs text-gray-500 mt-0.5">
-                          {c.area} m² · {c.pricePerM2.toLocaleString('es-UY')} USD/m²
-                          {c.bedrooms != null ? ` · ${c.bedrooms} dorm` : ''}
-                          {c.distanceKm != null ? ` · ${c.distanceKm} km` : ''}
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <div className="font-bold text-[#134E4A]">{money(c.price)}</div>
-                        {c.url && (
-                          <a href={c.url} target="_blank" rel="noopener noreferrer" className="text-xs text-[#0D9488] hover:underline flex items-center gap-0.5 justify-end mt-1">
-                            Ver aviso <ExternalLink className="w-3 h-3" />
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
+        <div className="flex flex-wrap gap-2 mb-3">
+          {([1, 2, 3] as const).map((km) => (
+            <button key={km} onClick={() => setRadius(km)} className={`px-3 py-1.5 rounded-full text-sm ${radius === km ? 'bg-[#134E4A] text-white' : 'bg-white text-[#134E4A]'}`}>
+              {km} km
+            </button>
+          ))}
+        </div>
+        <p className="text-sm text-gray-600 mb-3">
+          Mismo barrio: {radii.hood}. Hasta 1 km: {radii.km1}. Hasta 2 km: {radii.km2}. Hasta 3 km: {radii.km3}.
+          {radii.noGps ? ` ${radii.noGps} avisos no tienen GPS y no entran en esos radios.` : ''}
+        </p>
+        <PropertyMap center={center} neighborhood={subject.neighborhood || 'Sin barrio'} points={points} radiusKm={radius} />
+
+        <div className="flex gap-2 mb-4 overflow-x-auto">
+          {([1, 2, 3] as const).map((id) => (
+            <button key={id} onClick={() => setGroup(id)} className={`px-4 py-2 rounded-full text-sm whitespace-nowrap ${group === id ? 'bg-[#0D9488] text-white' : 'bg-white text-[#134E4A]'}`}>
+              {GROUP_LABEL[id]} ({counts[id]})
+            </button>
+          ))}
+        </div>
+
+        {group === 1 && columns.length > 1 && (
+          <div className="bg-white rounded-2xl shadow-sm mb-6 overflow-x-auto">
+            <table className="min-w-[640px] w-full text-sm">
+              <thead>
+                <tr className="text-left text-[#134E4A]">
+                  <th className="p-3 sticky left-0 bg-white">Característica</th>
+                  {columns.map((item, index) => (
+                    <th key={item.url} className="p-3 font-medium">{index === 0 ? 'Original' : item.source}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.key} className="border-t border-gray-100">
+                    <td className="p-3 text-gray-500 sticky left-0 bg-white">{row.label}</td>
+                    {columns.map((item, index) => {
+                      const value = index === 0 ? { text: cell(subject, subject, row.key).text, changed: false } : cell(subject, item, row.key);
+                      return (
+                        <td key={`${item.url}-${row.key}`} className={`p-3 ${value.changed ? 'bg-orange-50 text-[#9A3412] font-medium' : 'text-[#134E4A]'}`}>
+                          {value.text}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <div className="space-y-3">
+          {visible.length === 0 && (
+            <div className="bg-white rounded-2xl shadow-sm p-5 text-sm text-gray-600">Todavía no hay avisos en este grupo.</div>
+          )}
+          {visible.slice(0, 40).map((item) => (
+            <Card key={item.url} subject={subject} item={item} />
+          ))}
+          {visible.length > 40 && <p className="text-sm text-gray-500">Se muestran 40 de {visible.length}. El resto entra en los conteos y en el mapa.</p>}
+        </div>
+
+        {subject.description && (
+          <details className="bg-white rounded-2xl shadow-sm p-5 mt-6 text-sm text-gray-600">
+            <summary className="cursor-pointer font-medium text-[#134E4A]">Texto original de la ficha</summary>
+            <p className="mt-3 whitespace-pre-wrap">{subject.description}</p>
+          </details>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function Card({ subject, item }: { subject: Listing; item: Classified }) {
+  const diffs = differences(subject, item);
+  return (
+    <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
+      <div className="flex">
+        {item.image && <img src={item.image} alt="" className="w-28 h-28 object-cover flex-shrink-0" />}
+        <div className="p-4 flex-1">
+          <div className="flex justify-between gap-3">
+            <div>
+              <div className="text-xs text-[#0D9488]">{item.source}{item.possibleDuplicate ? ' · posible duplicado' : ''}{item.alsoOn?.length ? ` · también en ${item.alsoOn.map((link) => link.source).join(', ')}` : ''}</div>
+              <h3 className="font-semibold text-[#134E4A] text-sm">{item.title}</h3>
+              <div className="text-xs text-gray-500 mt-0.5">
+                {item.area ? `${item.area} m²` : 'm² no informados'}
+                {item.bedrooms != null ? ` · ${item.bedrooms} dorm` : ''}
+                {item.distanceKm != null ? ` · ${item.distanceKm} km` : ''}
+              </div>
+            </div>
+            <div className="text-right">
+              <div className="font-bold text-[#134E4A]">{money(item.price)}</div>
+              <a href={item.url} target="_blank" rel="noopener noreferrer" className="text-xs text-[#0D9488] hover:underline inline-flex items-center gap-0.5">
+                Ver aviso <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+          </div>
+          <p className="text-xs text-gray-500 mt-2">{item.reason}</p>
+          {diffs.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 mt-2">
+              {diffs.map((diff) => (
+                <span key={`${diff.label}-${diff.text}`} className="text-xs px-2 py-1 rounded-full bg-orange-50 text-[#9A3412]">{diff.label}: {diff.text}</span>
               ))}
             </div>
-          ) : (
-            <div className="bg-white rounded-2xl shadow-sm p-5 text-sm text-gray-600">
-              Ningún aviso quedó dentro de precio ±25%, metros similares y 3 km. No completamos la lista con ejemplos.
-            </div>
           )}
+          {item.alsoOn?.map((link) => (
+            <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer" className="block text-xs text-[#0D9488] mt-1">También en {link.source}</a>
+          ))}
         </div>
-      </main>
+      </div>
     </div>
   );
 }

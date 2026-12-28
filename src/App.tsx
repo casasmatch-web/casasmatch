@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import { Header, type ActiveView } from './components/Header.tsx';
 import { HeroAnalyzer } from './components/HeroAnalyzer.tsx';
-import { ResultsPage, type AnalysisResult } from './components/ResultsPage.tsx';
+import { ResultsPage } from './components/ResultsPage.tsx';
+import { runSearch, type SearchState } from './lib/runSearch.ts';
 import { Link2, Home, CheckCircle, ChevronDown } from 'lucide-react';
 
 export default function App() {
   const [activeView, setActiveView] = useState<ActiveView>('home');
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<AnalysisResult | null>(null);
+  const [result, setResult] = useState<SearchState | null>(null);
   const [openFaq, setOpenFaq] = useState<number | null>(null);
 
   const handleAnalyze = async (url: string) => {
@@ -16,21 +17,15 @@ export default function App() {
     setError(null);
     setResult(null);
     try {
-      const res = await fetch('/api/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url }),
+      await runSearch(url, (state) => {
+        setResult(state);
+        setActiveView((current) => {
+          if (current !== 'resultado') window.scrollTo({ top: 0 });
+          return 'resultado';
+        });
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'No se pudo analizar el link');
-      } else {
-        setResult(data);
-        setActiveView('resultado');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }
-    } catch {
-      setError('Error de conexión. Probá de nuevo.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo analizar el link');
     } finally {
       setAnalyzing(false);
     }
@@ -41,7 +36,7 @@ export default function App() {
     { q: '¿Con qué sitios funciona?', a: 'Publicaciones de venta de InfoCasas, Gallito y Casasweb. Mercado Libre pide verificación y todavía no se puede leer.' },
     { q: '¿Qué datos guardan de mí?', a: 'No hay registro. No guardamos una cuenta ni el link que pegás.' },
     { q: '¿El análisis es una tasación oficial?', a: 'No. Si hay al menos 3 avisos comparables, mostramos una mediana. Si no alcanza la muestra, no inventamos un precio.' },
-    { q: '¿Por qué a veces no aparecen propiedades?', a: 'Solo mostramos avisos reales dentro de ±25% del precio, metros parecidos y hasta 3 km. Un aviso muy barato o muy caro respecto de la zona puede quedar sin comparables.' },
+    { q: '¿Por qué hay avisos que no entran en el precio?', a: 'Primero se leen las páginas del barrio. Después se separan en muy similares, útiles y referencias. Solo los muy similares arman la mediana. El resto se puede ver, pero no cambia el número.' },
   ];
 
   if (activeView === 'resultado' && result) {
@@ -95,7 +90,7 @@ export default function App() {
             <div className="bg-white p-6 rounded-2xl border border-gray-100 text-center">
               <div className="w-14 h-14 mx-auto bg-[#FFF7ED] rounded-full flex items-center justify-center mb-4"><Home className="w-7 h-7 text-[#F97316]" /></div>
               <h3 className="font-semibold text-[#134E4A] mb-2">2. Buscamos avisos reales</h3>
-              <p className="text-sm text-gray-600">Leemos la ficha y avisos del mismo barrio en esos sitios. Precio ±25%, metros parecidos y hasta 3 km.</p>
+              <p className="text-sm text-gray-600">Recorremos las páginas del barrio en InfoCasas, Gallito y Casasweb. Recién después separamos muy similares, útiles y referencias.</p>
             </div>
             <div className="bg-white p-6 rounded-2xl border border-gray-100 text-center">
               <div className="w-14 h-14 mx-auto bg-[#F0FDFA] rounded-full flex items-center justify-center mb-4"><CheckCircle className="w-7 h-7 text-[#0D9488]" /></div>

@@ -220,12 +220,12 @@ function listingFrom(props: Record<string, unknown>): Record<string, unknown> | 
   return null;
 }
 
-function searchRows(props: Record<string, unknown>): { rows: Record<string, unknown>[]; hasMore: boolean; total: number | null } {
+function searchRows(props: Record<string, unknown>): { rows: Record<string, unknown>[]; hasMore: boolean; total: number | null; lastPage: number | null } {
   const search = asRecord(asRecord(props.fetchResult)?.searchFast);
   const data = search?.data;
   const rows = Array.isArray(data) ? (data.filter((item) => asRecord(item)) as Record<string, unknown>[]) : [];
   const info = asRecord(search?.paginatorInfo);
-  return { rows, hasMore: info?.hasMorePages === true, total: num(info?.total) };
+  return { rows, hasMore: info?.hasMorePages === true, total: num(info?.total), lastPage: num(info?.lastPage) };
 }
 
 function haversine(aLat: number, aLng: number, bLat: number, bLng: number): number {
@@ -433,153 +433,34 @@ async function loadInto(
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
-  const body = typeof req.body === "string" ? safeJson(req.body) : req.body;
-  const url = body && typeof body.url === "string" ? body.url.trim() : "";
-  if (!url || url.length > 500) return res.status(400).json({ error: "URL requerida" });
-
+  const body = (typeof req.body === "string" ? safeJson(req.body) : req.body) || {};
   try {
-    const html = await follow(assertListing(url));
-    const host = new URL(url).hostname.toLowerCase();
-    const external = host.includes("gallito") || host.includes("casasweb");
-    const sourceName = host.includes("gallito") ? "Gallito" : host.includes("casasweb") ? "Casasweb" : "InfoCasas";
-    let subject: Subject;
-    if (external) {
-      const parsed = subjectFromJsonLd(html, url);
-      if (!parsed) return res.status(422).json({ error: "No se pudieron leer los datos de la publicación." });
-      subject = {
-        id: url,
-        title: parsed.title,
-        price: parsed.price,
-        area: parsed.area,
-        bedrooms: parsed.bedrooms,
-        bathrooms: parsed.bathrooms,
-        garage: null,
-        lat: parsed.lat,
-        lng: parsed.lng,
-        neighborhood: parsed.neighborhood,
-        department: parsed.department,
-        propertyType: parsed.propertyType,
-        operation: parsed.operation,
-        image: parsed.image,
-        address: null,
-        expenses: null,
-        expensesCurrency: null,
-      };
-    } else {
-      const props = pagePropsOf(html);
-      const raw = props ? listingFrom(props) : null;
-      if (!raw) return res.status(422).json({ error: "No se pudieron leer los datos de la publicación." });
-      subject = toSubject(raw);
-    }
-
-    const limitations = [
-      "Mercado Libre pide verificación y no se consulta.",
-      "No se abre cada comparable de InfoCasas para comprobar si sigue vigente. Gallito y Casasweb sí se abren, hasta unas pocas fichas.",
-    ];
-    const fetchHtml = (raw: string) => follow(parseHttps(raw));
-    const infoPromise = (async () => {
-      const found: Record<string, unknown>[] = [];
-      const seen = new Set<string>();
-      let pages = 0;
-      let usedUrl: string | null = null;
-      let totalInZone: number | null = null;
-      const roots = searchRoots(subject);
-      if (!roots.length) {
-        limitations.push(
-          subject.operation && /alquiler/i.test(subject.operation)
-            ? "Esta versión compara ventas. El aviso es de alquiler."
-            : "La ficha no trae departamento, así que no se buscó InfoCasas.",
-        );
-        return { found, pages, usedUrl, totalInZone };
-      }
-      const specific = roots[0]!;
-      const targets = [`${specific}/baratos`, `${specific}?order=0`, specific];
-      for (const target of targets) {
-        try {
-          const loaded = await loadInto(target, subject, found, seen, target.endsWith("/baratos") ? 2 : 1);
-          pages += loaded.pages;
-          if (loaded.total) totalInZone = loaded.total;
-          usedUrl = target;
-          if (score(subject, found).kept.length >= 3) break;
-        } catch {
-          limitations.push("No se pudo leer una búsqueda de InfoCasas.");
-        }
-      }
-      return { found, pages, usedUrl, totalInZone };
-    })();
-    const extraPromise = otherPortalRows(subject, fetchHtml);
-    const [info, extra] = await Promise.all([infoPromise, extraPromise]);
-    const rows = [...info.found, ...extra.rows];
-    if (info.totalInZone && info.totalInZone > info.found.length) {
-      limitations.push(
-        `En InfoCasas hay ${info.totalInZone} avisos de ese tipo. Solo entran los de precio ±25%, metros parecidos y hasta 3 km.`,
-      );
-    }
-
-    const { kept, discarded } = score(subject, rows);
-    const sample = uniqueComps(kept);
-    const perM2 = sample.map((item) => Number(item.pricePerM2)).filter((n) => n > 0);
-    const mid = median(perM2);
-    const enough = sample.length >= 3 && mid != null && subject.area != null;
-    const estimated = enough ? Math.round(mid! * subject.area!) : null;
-    const vs = estimated && subject.price ? Math.round(((subject.price - estimated) / estimated) * 100) : null;
-
-    return res.status(200).json({
-      url,
-      title: subject.title,
-      price: subject.price,
-      area: subject.area,
-      bedrooms: subject.bedrooms,
-      bathrooms: subject.bathrooms,
-      garage: subject.garage,
-      pricePerM2: subject.price && subject.area ? Math.round(subject.price / subject.area) : null,
-      neighborhood: subject.neighborhood || "Barrio no publicado",
-      department: subject.department,
-      address: subject.address,
-      image: subject.image,
-      lat: subject.lat,
-      lng: subject.lng,
-      source: sourceName,
-      propertyType: subject.propertyType,
-      operation: subject.operation,
-      expenses: subject.expenses,
-      expensesCurrency: subject.expensesCurrency,
-      comparables: kept,
-      discarded,
-      received: rows.length,
-      portals: [
-        { id: "InfoCasas", status: "consultado", note: info.found.length ? "Ficha o listado del barrio." : "Sin avisos en el rango." },
-        ...extra.notes,
-      ],
-      search: {
-        url: info.usedUrl,
-        pages: info.pages,
-        bandLowUsd: subject.price ? Math.round(subject.price * 0.75) : null,
-        bandHighUsd: subject.price ? Math.round(subject.price * 1.25) : null,
-        totalInZone: info.totalInZone,
-      },
-      valuation: {
-        available: Boolean(enough),
-        reason: enough
-          ? "Mediana de los avisos con precio parecido (±25%), metros similares y hasta 3 km. No es el promedio de todo el barrio."
-          : "Menos de 3 comparables en ese rango. No se estima un valor para no inventar un precio.",
-        sampleSize: kept.length,
-        estimatedUsd: estimated,
-        medianUsdPerM2: mid ? Math.round(mid) : null,
-        subjectVsEstimatePct: vs,
-        uncertainty: sample.length >= 6 && sample.every((item) => item.distanceKm != null) ? "media" : "alta",
-      },
-      limitations,
-    });
+    if (body.action === "infocasas") return res.status(200).json(await collectInfoCasas(body));
+    if (body.action === "gallito") return res.status(200).json(await collectGallito(body));
+    if (body.action === "casasweb") return res.status(200).json(await collectCasasweb(body));
+    if (body.action === "details") return res.status(200).json(await collectDetails(body));
+    const url = typeof body.url === "string" ? body.url.trim() : "";
+    if (!url || url.length > 500) return res.status(400).json({ error: "URL requerida" });
+    return res.status(200).json(await collectSubject(url));
   } catch (err) {
     const message = err instanceof Error ? err.message : "Error al analizar el link";
     return res.status(422).json({ error: message });
   }
 }
 
-function safeJson(raw: string): { url?: string } | null {
+type RequestBody = {
+  action?: string;
+  url?: string;
+  kind?: string;
+  department?: string;
+  neighborhood?: string;
+  page?: number;
+  urls?: unknown;
+};
+
+function safeJson(raw: string): RequestBody | null {
   try {
-    return JSON.parse(raw) as { url?: string };
+    return JSON.parse(raw) as RequestBody;
   } catch {
     return null;
   }
@@ -819,3 +700,428 @@ async function otherPortalRows(subject: Subject, fetchHtml: (url: string) => Pro
   notes.push({ id: "Mercado Libre", status: "no_integrado", note: "Pide verificación de cuenta antes de mostrar los avisos." });
   return { rows, notes };
 }
+
+type Market = {
+  id: string;
+  source: string;
+  url: string;
+  title: string;
+  price: number | null;
+  area: number | null;
+  areaTerrain: number | null;
+  areaExterior: number | null;
+  bedrooms: number | null;
+  bathrooms: number | null;
+  garage: boolean | null;
+  elevator: boolean | null;
+  balcony: boolean | null;
+  terrace: boolean | null;
+  balconyOrTerrace: boolean | null;
+  patio: boolean | null;
+  barbecue: boolean | null;
+  pool: boolean | null;
+  gym: boolean | null;
+  laundry: boolean | null;
+  ac: boolean | null;
+  heating: boolean | null;
+  living: boolean | null;
+  serviceRoom: boolean | null;
+  expenses: number | null;
+  floor: number | null;
+  disposition: "frente" | "contrafrente" | "interior" | null;
+  loan: boolean | null;
+  rented: boolean | null;
+  needsReform: boolean | null;
+  neighborhood: string | null;
+  department: string | null;
+  address: string | null;
+  lat: number | null;
+  lng: number | null;
+  image: string | null;
+  propertyType: string | null;
+  operation: string | null;
+  description: string | null;
+  detailOpened: boolean;
+};
+
+const NEAR: Record<string, { slug: string; name: string; maxPages: number }[]> = {
+  aguada: [
+    { slug: "reducto", name: "Reducto", maxPages: 3 },
+    { slug: "goes", name: "Goes", maxPages: 1 },
+    { slug: "ciudad-vieja", name: "Ciudad Vieja", maxPages: 1 },
+    { slug: "prado", name: "Prado", maxPages: 1 },
+    { slug: "centro", name: "Centro", maxPages: 1 },
+  ],
+  centro: [
+    { slug: "aguada", name: "Aguada", maxPages: 2 },
+    { slug: "ciudad-vieja", name: "Ciudad Vieja", maxPages: 1 },
+  ],
+  prado: [
+    { slug: "aguada", name: "Aguada", maxPages: 2 },
+    { slug: "reducto", name: "Reducto", maxPages: 2 },
+  ],
+  pocitos: [
+    { slug: "buceo", name: "Buceo", maxPages: 1 },
+    { slug: "punta-carretas", name: "Punta Carretas", maxPages: 1 },
+  ],
+  "punta-carretas": [
+    { slug: "pocitos", name: "Pocitos", maxPages: 1 },
+  ],
+  buceo: [
+    { slug: "pocitos", name: "Pocitos", maxPages: 1 },
+    { slug: "malvin", name: "Malvín", maxPages: 1 },
+  ],
+  malvin: [
+    { slug: "buceo", name: "Buceo", maxPages: 1 },
+    { slug: "malvin-nuevo", name: "Malvín Nuevo", maxPages: 1 },
+  ],
+  cordon: [
+    { slug: "centro", name: "Centro", maxPages: 1 },
+    { slug: "parque-rodo", name: "Parque Rodó", maxPages: 1 },
+  ],
+};
+
+function blankMarket(partial: Pick<Market, "id" | "source" | "url" | "title"> & Partial<Market>): Market {
+  return {
+    price: null,
+    area: null,
+    areaTerrain: null,
+    areaExterior: null,
+    bedrooms: null,
+    bathrooms: null,
+    garage: null,
+    elevator: null,
+    balcony: null,
+    terrace: null,
+    balconyOrTerrace: null,
+    patio: null,
+    barbecue: null,
+    pool: null,
+    gym: null,
+    laundry: null,
+    ac: null,
+    heating: null,
+    living: null,
+    serviceRoom: null,
+    expenses: null,
+    floor: null,
+    disposition: null,
+    loan: null,
+    rented: null,
+    needsReform: null,
+    neighborhood: null,
+    department: null,
+    address: null,
+    lat: null,
+    lng: null,
+    image: null,
+    propertyType: null,
+    operation: "Venta",
+    description: null,
+    detailOpened: false,
+    ...partial,
+  };
+}
+
+function fold(value: string): string {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+function cleanSlug(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const slug = value.trim().toLowerCase();
+  return /^[a-z0-9-]{2,40}$/.test(slug) ? slug : null;
+}
+
+function applyText(item: Market, text: string) {
+  const t = fold(text);
+  if (item.loan == null) {
+    if (/no acepta prestamo/.test(t)) item.loan = false;
+    else if (/acepta prestamo|apto banco|prestamo bancario/.test(t)) item.loan = true;
+  }
+  if (item.rented == null) {
+    if (/actualmente alquilad|se encuentra alquilad|esta alquilad/.test(t)) item.rented = true;
+    else if (/desocupad/.test(t)) item.rented = false;
+  }
+  if (item.needsReform == null) {
+    if (/a reciclar|para reciclar|a refaccionar|necesita reforma/.test(t)) item.needsReform = true;
+    else if (/a estrenar|excelente estado|impecable/.test(t)) item.needsReform = false;
+  }
+  if (/sin garaje|sin garage|sin cochera/.test(t) && item.garage !== true) item.garage = false;
+  if (/sin ascensor/.test(t) && item.elevator !== true) item.elevator = false;
+  if (item.disposition == null) {
+    if (/contrafrente/.test(t)) item.disposition = "contrafrente";
+    else if (/\binterior\b/.test(t)) item.disposition = "interior";
+    else if (/al frente(?!\s+de\b)/.test(t)) item.disposition = "frente";
+  }
+  if (/planta baja/.test(t) && item.floor == null) item.floor = 0;
+}
+
+function facilityNames(listing: Record<string, unknown>): string[] {
+  if (!Array.isArray(listing.facilities)) return [];
+  return listing.facilities.map((item) => str(asRecord(item)?.name) || "").filter(Boolean);
+}
+
+function infoMarket(listing: Record<string, unknown>, forcedUrl?: string): Market {
+  const locations = asRecord(listing.locations);
+  const expenses = asRecord(listing.commonExpenses);
+  const names = facilityNames(listing);
+  const has = (pattern: RegExp) => names.some((name) => pattern.test(name));
+  const baths = num(listing.bathrooms);
+  const link = forcedUrl || str(listing.link) || "";
+  const url = link.startsWith("http") ? link : `https://www.infocasas.com.uy${link.startsWith("/") ? "" : "/"}${link}`;
+  const description = str(listing.description)?.slice(0, 700) ?? null;
+  const item = blankMarket({
+    id: listing.id != null ? String(listing.id) : url,
+    source: "InfoCasas",
+    url,
+    title: (str(listing.title) || "Propiedad").slice(0, 140),
+    price: usdPrice(listing),
+    area: num(listing.m2) ?? num(listing.m2Built) ?? num(listing.m2apto),
+    areaTerrain: num(listing.m2Terrain),
+    areaExterior: num(listing.m2Terrace),
+    bedrooms: num(listing.bedrooms),
+    bathrooms: baths != null && baths > 0 ? baths : null,
+    garage: has(/garaje|garage|cochera/i) ? true : num(listing.garage) == null ? null : num(listing.garage)! > 0,
+    elevator: has(/ascensor/i) ? true : null,
+    balcony: has(/^balc[oó]n$/i) ? true : null,
+    terrace: has(/^terraza$/i) ? true : null,
+    balconyOrTerrace: has(/balc[oó]n\s*\/\s*terraza/i) ? true : null,
+    patio: has(/patio|jardin/i) ? true : null,
+    barbecue: has(/parrillero|barbacoa/i) ? true : null,
+    pool: has(/piscina/i) ? true : null,
+    gym: has(/\bgym\b|gimnasio/i) ? true : null,
+    laundry: has(/lavadero|lavander/i) ? true : null,
+    ac: has(/^aire acondicionado$/i) ? true : null,
+    heating: has(/calefacci[oó]n|losa radiante/i) ? true : null,
+    living: has(/living/i) ? true : null,
+    serviceRoom: has(/servicio/i) ? true : null,
+    expenses: expenses && expenses.hidePrice !== true ? num(expenses.amount) : null,
+    floor: num(listing.floor),
+    neighborhood: firstName(locations?.neighbourhood) ?? firstName(locations?.neighborhood),
+    department: firstName(locations?.state),
+    address: listing.showAddress === false ? null : str(listing.address),
+    lat: num(listing.latitude),
+    lng: num(listing.longitude),
+    image: imageOf(listing),
+    propertyType: firstName(listing.property_type) ?? (num(listing.typeID) === 1 ? "Casa" : num(listing.typeID) === 2 ? "Apartamento" : null),
+    operation: firstName(listing.operation_type) ?? str(listing.operation_type) ?? "Venta",
+    description,
+    detailOpened: true,
+  });
+  if (description) applyText(item, `${item.title}. ${description}`);
+  else applyText(item, item.title);
+  return item;
+}
+
+function marketFromJsonLd(html: string, pageUrl: string): Market | null {
+  const parsed = subjectFromJsonLd(html, pageUrl);
+  if (!parsed) return null;
+  const host = new URL(pageUrl).hostname.toLowerCase();
+  const item = blankMarket({
+    id: pageUrl,
+    source: host.includes("gallito") ? "Gallito" : "Casasweb",
+    url: pageUrl,
+    title: parsed.title.slice(0, 140),
+    price: parsed.price,
+    area: parsed.area,
+    bedrooms: parsed.bedrooms,
+    bathrooms: parsed.bathrooms,
+    lat: parsed.lat,
+    lng: parsed.lng,
+    neighborhood: parsed.neighborhood,
+    department: parsed.department,
+    propertyType: parsed.propertyType,
+    operation: parsed.operation,
+    image: parsed.image,
+    description: parsed.description,
+    detailOpened: true,
+  });
+  applyText(item, `${parsed.title}. ${parsed.description || ""}`);
+  return item;
+}
+
+function searchTarget(body: RequestBody, portal: "infocasas" | "gallito" | "casasweb") {
+  const kind = body.kind === "casas" ? "casas" : "apartamentos";
+  const department = cleanSlug(body.department);
+  const neighborhood = body.neighborhood ? cleanSlug(body.neighborhood) : null;
+  const page = Number(body.page || 1);
+  return { kind, department, neighborhood, page };
+}
+
+async function collectInfoCasas(body: RequestBody) {
+  const target = searchTarget(body, "infocasas");
+  if (!target.department || !Number.isInteger(target.page) || target.page < 1 || target.page > 20) {
+    return { ok: false, listings: [], error: "Búsqueda inválida.", page: target.page };
+  }
+  const root = target.neighborhood
+    ? `https://www.infocasas.com.uy/venta/${target.kind}/${target.department}/${target.neighborhood}`
+    : `https://www.infocasas.com.uy/venta/${target.kind}/${target.department}`;
+  try {
+    const html = await follow(parseHttps(pageUrl(root, target.page)));
+    const props = pagePropsOf(html);
+    const bundle = props ? searchRows(props) : { rows: [], hasMore: false, total: null, lastPage: null };
+    const listings = bundle.rows.map((row) => infoMarket(row));
+    const asked = (target.neighborhood || "").replace(/-/g, " ");
+    const names = listings.map((item) => item.neighborhood).filter((name): name is string => Boolean(name));
+    const hits = names.filter((name) => fold(name).includes(asked) || asked.includes(fold(name))).length;
+    const rejected = Boolean(asked && names.length >= 5 && hits / names.length < 0.4);
+    return {
+      ok: true,
+      page: target.page,
+      total: bundle.total,
+      lastPage: bundle.lastPage,
+      listings: rejected ? [] : listings,
+      rejected,
+      note: rejected ? `La búsqueda ${target.neighborhood} no devolvió ese barrio. No se mezcló otro listado.` : null,
+    };
+  } catch (err) {
+    return { ok: false, listings: [], page: target.page, error: err instanceof Error ? err.message : "No se pudo leer InfoCasas." };
+  }
+}
+
+async function collectGallito(body: RequestBody) {
+  const target = searchTarget(body, "gallito");
+  if (!target.department || !target.neighborhood || !Number.isInteger(target.page) || target.page < 1 || target.page > 8) {
+    return { ok: false, listings: [], error: "Búsqueda inválida.", page: target.page };
+  }
+  const base = `https://www.gallito.com.uy/inmuebles/${target.kind}/venta/${target.department}/${target.neighborhood}`;
+  const url = target.page === 1 ? base : `${base}?pag=${target.page}`;
+  try {
+    const html = await follow(parseHttps(url));
+    const list = jsonLdNodes(html).find((node) => node["@type"] === "ItemList");
+    const elements = Array.isArray(list?.itemListElement) ? list.itemListElement : [];
+    const listings: Market[] = [];
+    for (const element of elements) {
+      const item = asRecord(asRecord(element)?.item) ?? asRecord(element);
+      const link = str(item?.url);
+      const offer = asRecord(item?.offers);
+      const price = num(offer?.price);
+      if (!link) continue;
+      const beds = bedsFromUrl(link);
+      listings.push(blankMarket({
+        id: link,
+        source: "Gallito",
+        url: link,
+        title: (str(item?.name) || "Propiedad").slice(0, 140),
+        price,
+        bedrooms: beds,
+        neighborhood: target.neighborhood.replace(/-/g, " "),
+        department: target.department,
+        propertyType: target.kind === "casas" ? "Casa" : "Apartamento",
+        detailOpened: false,
+      }));
+    }
+    return {
+      ok: true,
+      page: target.page,
+      listings,
+      hasNext: html.includes(`pag=${target.page + 1}`),
+      announced: num(list?.numberOfItems),
+    };
+  } catch (err) {
+    return { ok: false, listings: [], page: target.page, error: err instanceof Error ? err.message : "No se pudo leer Gallito." };
+  }
+}
+
+function casaswebCards(html: string, kind: string, department: string, neighborhood: string): Market[] {
+  const out: Market[] = [];
+  const seen = new Set<string>();
+  for (const card of html.split('class="item-grid').slice(1)) {
+    const href = card.match(/href=['"](\/[^'"]*CW\d+)/i);
+    if (!href) continue;
+    const url = new URL(href[1], "https://casasweb.com").toString();
+    if (seen.has(url)) continue;
+    seen.add(url);
+    const bedsMatch = card.match(/(\d+)\s*Dormitorio/i);
+    const mono = /monoambiente/i.test(card.slice(0, 1500));
+    const built = card.match(/Edificados:\s*(?:<\/b>\s*)?(\d+)/i);
+    const title = card.match(/alt=['"]([^'"]+)['"]/i)?.[1] || "Propiedad";
+    const garage = /garaje\(\s*[1-9]/i.test(card) ? true : /sin garaje/i.test(card) ? false : null;
+    out.push(blankMarket({
+      id: url,
+      source: "Casasweb",
+      url,
+      title: title.slice(0, 140),
+      bedrooms: bedsMatch ? Number(bedsMatch[1]) : mono ? 0 : null,
+      area: built ? Number(built[1]) : null,
+      garage,
+      neighborhood: neighborhood.replace(/-/g, " "),
+      department,
+      propertyType: kind === "casas" ? "Casa" : "Apartamento",
+      detailOpened: false,
+    }));
+  }
+  return out;
+}
+
+async function collectCasasweb(body: RequestBody) {
+  const target = searchTarget(body, "casasweb");
+  if (!target.department || !target.neighborhood) return { ok: false, listings: [], error: "Búsqueda inválida." };
+  const url = `https://casasweb.com/venta/${target.kind}/${target.department}/${target.neighborhood}`;
+  try {
+    const html = await follow(parseHttps(url));
+    const listings = casaswebCards(html, target.kind, target.department, target.neighborhood);
+    return {
+      ok: true,
+      listings,
+      note: "Casasweb muestra una sola página. page=2 repite los mismos avisos, así que no se pagina.",
+      announced: listings.length,
+    };
+  } catch (err) {
+    return { ok: false, listings: [], error: err instanceof Error ? err.message : "No se pudo leer Casasweb." };
+  }
+}
+
+async function collectDetails(body: RequestBody) {
+  const urls = Array.isArray(body.urls) ? body.urls.filter((item): item is string => typeof item === "string").slice(0, 3) : [];
+  const errors: string[] = [];
+  const settled = await Promise.all(urls.map(async (raw) => {
+    try {
+      const html = await follow(assertListing(raw));
+      return marketFromJsonLd(html, raw);
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : "No se pudo abrir una ficha.");
+      return null;
+    }
+  }));
+  return { ok: true, listings: settled.filter((item): item is Market => Boolean(item)), errors };
+}
+
+async function collectSubject(url: string) {
+  const html = await follow(assertListing(url));
+  const host = new URL(url).hostname.toLowerCase();
+  let listing: Market | null;
+  if (host.includes("gallito") || host.includes("casasweb")) listing = marketFromJsonLd(html, url);
+  else {
+    const props = pagePropsOf(html);
+    const raw = props ? listingFrom(props) : null;
+    listing = raw ? infoMarket(raw, url) : null;
+  }
+  if (!listing) throw new Error("No se pudieron leer los datos de la publicación.");
+  const neighborhood = slugify(listing.neighborhood || "");
+  const department = slugify(listing.department || "");
+  const kind = listing.propertyType && /\bcasa\b/i.test(listing.propertyType) ? "casas" : "apartamentos";
+  return {
+    subject: listing,
+    plan: {
+      kind,
+      department,
+      neighborhood: neighborhood || null,
+      adjacent: NEAR[neighborhood] || [],
+      primaryMaxPages: 20,
+      gallitoMaxPages: 6,
+      detailCap: 12,
+      rent: Boolean(listing.operation && /alquiler/i.test(listing.operation)),
+    },
+    limitations: [
+      "Mercado Libre pide verificación de cuenta y no se consulta.",
+      "InfoCasas se recorre por páginas. El tope es 20 páginas del barrio (unos 420 avisos) para no dejar colgada la búsqueda.",
+      "Gallito se pagina con ?pag=, hasta 6 páginas. De ese listado se abren hasta 12 fichas, primero las de precio más cercano.",
+      "Casasweb no tiene una segunda página distinta. Se abre una sola lista y hasta 12 fichas.",
+      "Un barrio limítrofe grande entra solo con las páginas indicadas en el plan. No se lee un mercado entero de miles de avisos.",
+      "Si una característica no está en la ficha, queda como no informada. No se completa con un no.",
+    ],
+  };
+}
+

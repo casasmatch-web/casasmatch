@@ -1,0 +1,269 @@
+import { classify, valuate, type Classified, type Coverage, type Listing } from "./market.ts";
+
+export type Plan = {
+  kind: "casas" | "apartamentos";
+  department: string;
+  neighborhood: string | null;
+  adjacent: { slug: string; name: string; maxPages: number }[];
+  primaryMaxPages: number;
+  gallitoMaxPages: number;
+  detailCap: number;
+  rent: boolean;
+};
+
+export type SearchState = {
+  subject: Listing;
+  items: Classified[];
+  coverage: Coverage[];
+  valuation: ReturnType<typeof valuate>;
+  progress: string | null;
+  limitations: string[];
+};
+
+type PageResult = {
+  ok?: boolean;
+  listings?: Listing[];
+  error?: string;
+  note?: string | null;
+  rejected?: boolean;
+  total?: number | null;
+  lastPage?: number | null;
+  hasNext?: boolean;
+  announced?: number | null;
+  errors?: string[];
+};
+
+async function post(body: unknown): Promise<PageResult & { subject?: Listing; plan?: Plan; limitations?: string[]; error?: string }> {
+  const res = await fetch("/api/analyze", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "No se pudo consultar el sitio");
+  return data;
+}
+
+function upsert(listings: Listing[], incoming: Listing[]) {
+  for (const item of incoming) {
+    const key = item.url.split("?")[0];
+    const index = listings.findIndex((current) => current.url.split("?")[0] === key);
+    if (index === -1) listings.push(item);
+    else if (item.detailOpened) listings[index] = item;
+  }
+}
+
+function rank(item: Listing, subject: Listing): number {
+  let score = 0;
+  if (subject.bedrooms != null && item.bedrooms != null && item.bedrooms !== subject.bedrooms) score += 40;
+  if (subject.price && item.price) score += Math.abs(Math.log(item.price / subject.price)) * 20;
+  else score += 8;
+  return score;
+}
+
+function emit(subject: Listing, listings: Listing[], coverage: Coverage[], progress: string | null, limitations: string[]): SearchState {
+  const items = classify(subject, listings);
+  return { subject, items, coverage: coverage.map((item) => ({ ...item, errors: [...item.errors] })), valuation: valuate(subject, items), progress, limitations };
+}
+
+export async function runSearch(url: string, onUpdate: (state: SearchState) => void) {
+  const start = await post({ url });
+  if (!start.subject || !start.plan) throw new Error("No se pudo leer la publicación");
+  const subject = start.subject;
+  const plan = start.plan;
+  const limitations = [...(start.limitations || [])];
+  const listings: Listing[] = [];
+  const coverage: Coverage[] = [];
+  const push = (progress: string | null) => onUpdate(emit(subject, listings, coverage, progress, limitations));
+
+  if (plan.rent || !plan.department) {
+    limitations.push(plan.rent ? "Esta versión compara ventas. El aviso es de alquiler." : "La ficha no trae departamento, así que no se buscó en los portales.");
+    push(null);
+    return;
+  }
+
+  const place = subject.neighborhood || plan.department;
+  const primary: Coverage = {
+    portal: "InfoCasas",
+    location: place,
+    announced: null,
+    pagesConsulted: 0,
+    pagesAnnounced: null,
+    found: 0,
+    opened: 0,
+    errors: [],
+    pending: null,
+  };
+  coverage.push(primary);
+  let lastPage = plan.primaryMaxPages;
+  for (let page = 1; page <= Math.min(lastPage, plan.primaryMaxPages); page += 1) {
+    push(`InfoCasas · ${place} · página ${page}${primary.pagesAnnounced ? ` de ${primary.pagesAnnounced}` : ""}`);
+    let data: PageResult;
+    try {
+      data = await post({ action: "infocasas", kind: plan.kind, department: plan.department, neighborhood: plan.neighborhood, page });
+    } catch (err) {
+      primary.errors.push(err instanceof Error ? err.message : "Falló InfoCasas");
+      primary.pending = `No se consultaron las páginas desde la ${page}.`;
+      break;
+    }
+    if (!data.ok) {
+      primary.errors.push(data.error || `Falló la página ${page}`);
+      primary.pending = `No se consultaron las páginas desde la ${page}.`;
+      break;
+    }
+    if (data.rejected) {
+      primary.errors.push(data.note || "El listado no correspondía al barrio.");
+      break;
+    }
+    primary.pagesConsulted += 1;
+    if (data.total) primary.announced = data.total;
+    if (data.lastPage) {
+      primary.pagesAnnounced = data.lastPage;
+      lastPage = data.lastPage;
+    }
+    upsert(listings, data.listings || []);
+    primary.found += (data.listings || []).length;
+    primary.opened = primary.found;
+    if (!(data.listings || []).length || (data.lastPage && page >= data.lastPage)) break;
+  }
+  if (primary.pagesAnnounced && primary.pagesConsulted < primary.pagesAnnounced && !primary.pending) {
+    primary.pending = `Quedaron sin consultar las páginas ${primary.pagesConsulted + 1} a ${primary.pagesAnnounced}. El tope de esta búsqueda es ${plan.primaryMaxPages} páginas.`;
+  }
+
+  for (const hood of plan.adjacent) {
+    const extra: Coverage = {
+      portal: "InfoCasas",
+      location: hood.name,
+      announced: null,
+      pagesConsulted: 0,
+      pagesAnnounced: null,
+      found: 0,
+      opened: 0,
+      errors: [],
+      pending: null,
+    };
+    coverage.push(extra);
+    const maxPages = Math.min(hood.maxPages || 1, 3);
+    for (let page = 1; page <= maxPages; page += 1) {
+      push(`InfoCasas · ${hood.name} · página ${page}`);
+      try {
+        const data = await post({ action: "infocasas", kind: plan.kind, department: plan.department, neighborhood: hood.slug, page });
+        if (!data.ok || data.rejected) {
+          extra.errors.push(data.note || data.error || "No se pudo leer el barrio limítrofe.");
+          break;
+        }
+        extra.pagesConsulted += 1;
+        extra.announced = data.total ?? extra.announced;
+        extra.pagesAnnounced = data.lastPage ?? extra.pagesAnnounced;
+        upsert(listings, data.listings || []);
+        extra.found += (data.listings || []).length;
+        extra.opened = extra.found;
+        if (data.total && data.total > 800) {
+          extra.pending = `Ese barrio anuncia ${data.total} avisos. Solo se leyó la primera página.`;
+          break;
+        }
+        if (!data.lastPage || page >= data.lastPage) break;
+      } catch (err) {
+        extra.errors.push(err instanceof Error ? err.message : "Falló el barrio limítrofe");
+        break;
+      }
+    }
+  }
+
+  if (plan.neighborhood) {
+    const gallito: Coverage = {
+      portal: "Gallito",
+      location: place,
+      announced: null,
+      pagesConsulted: 0,
+      pagesAnnounced: null,
+      found: 0,
+      opened: 0,
+      errors: [],
+      pending: null,
+    };
+    coverage.push(gallito);
+    for (let page = 1; page <= plan.gallitoMaxPages; page += 1) {
+      push(`Gallito · ${place} · página ${page}`);
+      try {
+        const data = await post({ action: "gallito", kind: plan.kind, department: plan.department, neighborhood: plan.neighborhood, page });
+        if (!data.ok) {
+          gallito.errors.push(data.error || `Falló la página ${page}`);
+          gallito.pending = `No se consultaron las páginas desde la ${page}.`;
+          break;
+        }
+        gallito.pagesConsulted += 1;
+        upsert(listings, data.listings || []);
+        gallito.found += (data.listings || []).length;
+        if (data.announced) gallito.announced = (gallito.announced || 0) + data.announced;
+        if (!data.hasNext || !(data.listings || []).length) break;
+      } catch (err) {
+        gallito.errors.push(err instanceof Error ? err.message : "Falló Gallito");
+        gallito.pending = `No se consultaron las páginas desde la ${page}.`;
+        break;
+      }
+    }
+    if (gallito.pagesConsulted >= plan.gallitoMaxPages) {
+      gallito.pending = `Se leyeron ${plan.gallitoMaxPages} páginas de Gallito. Si hay más, no se consultaron.`;
+    }
+
+    const casas: Coverage = {
+      portal: "Casasweb",
+      location: place,
+      announced: null,
+      pagesConsulted: 0,
+      pagesAnnounced: 1,
+      found: 0,
+      opened: 0,
+      errors: [],
+      pending: "Solo hay una página distinta. El resto de fichas, por encima de 12, no se abre.",
+    };
+    coverage.push(casas);
+    push(`Casasweb · ${place}`);
+    try {
+      const data = await post({ action: "casasweb", kind: plan.kind, department: plan.department, neighborhood: plan.neighborhood });
+      if (!data.ok) casas.errors.push(data.error || "No se pudo leer Casasweb");
+      else {
+        casas.pagesConsulted = 1;
+        casas.announced = data.announced ?? (data.listings || []).length;
+        upsert(listings, data.listings || []);
+        casas.found = (data.listings || []).length;
+      }
+    } catch (err) {
+      casas.errors.push(err instanceof Error ? err.message : "Falló Casasweb");
+    }
+
+    for (const source of ["Gallito", "Casasweb"] as const) {
+      const todo = listings
+        .filter((item) => item.source === source && !item.detailOpened)
+        .sort((a, b) => rank(a, subject) - rank(b, subject))
+        .slice(0, plan.detailCap);
+      const bucket = coverage.find((item) => item.portal === source);
+      for (let i = 0; i < todo.length; i += 3) {
+        const batch = todo.slice(i, i + 3).map((item) => item.url);
+        push(`${source} · fichas ${i + 1} a ${i + batch.length}`);
+        try {
+          const data = await post({ action: "details", urls: batch });
+          upsert(listings, data.listings || []);
+          if (bucket) bucket.opened += (data.listings || []).length;
+          for (const error of data.errors || []) bucket?.errors.push(error);
+        } catch (err) {
+          bucket?.errors.push(err instanceof Error ? err.message : `Falló una ficha de ${source}`);
+        }
+      }
+    }
+  }
+
+  coverage.push({
+    portal: "Mercado Libre",
+    location: place,
+    announced: null,
+    pagesConsulted: 0,
+    pagesAnnounced: null,
+    found: 0,
+    opened: 0,
+    errors: [],
+    pending: "Pide verificación de cuenta. No se consulta.",
+  });
+  push(null);
+}
