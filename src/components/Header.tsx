@@ -12,38 +12,47 @@ interface HeaderProps {
 export function Header({ activeView, onNavigate, onStartAnalyze }: HeaderProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const navItems: Array<{ id: ActiveView; label: string }> = [
-    { id: 'home', label: 'Analizar propiedad' },
-    { id: 'map', label: 'Explorar mapa' },
-    { id: 'how-it-works', label: 'Cómo funciona' },
-  ];
-
-  const handleNav = (view: ActiveView) => {
-    setMobileOpen(false);
-    onNavigate(view);
-  };
-
   return (
-    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-[#DDE3DC]">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
+    <header className="sticky top-0 z-40 bg-white border-b border-gray-200">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
         <button
           type="button"
-          onClick={() => handleNav('home')}
-          className="text-xl font-bold tracking-tight text-[#183F46] whitespace-nowrap shrink-0 cursor-pointer"
+          onClick={() => onNavigate('home')}
+          className="text-xl font-bold text-[#183F46]"
         >
           CasasMatch
         </button>
-        <nav className="hidden md:flex items-center gap-8 text-sm font-medium text-[#263238]/80">
-          {navItems.map((item) => (
-            <button key={item.id} type="button" onClick={() => handleNav(item.id)} className="py-1">
-              {item.label}
-            </button>
-          ))}
+
+        <nav className="hidden md:flex items-center gap-8 text-sm font-medium text-gray-700">
+          <button onClick={() => onNavigate('home')} className="hover:text-[#183F46]">Analizar propiedad</button>
+          <button onClick={() => onNavigate('map')} className="hover:text-[#183F46]">Explorar mapa</button>
+          <button onClick={() => onNavigate('how-it-works')} className="hover:text-[#183F46]">Cómo funciona</button>
         </nav>
-        <button type="button" onClick={onStartAnalyze} className="hidden sm:inline-flex px-4 py-2 text-sm font-medium text-white bg-[#183F46] rounded-lg">
+
+        <button
+          type="button"
+          onClick={onStartAnalyze}
+          className="hidden sm:inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-[#183F46] rounded-lg hover:bg-[#112E33]"
+        >
           Analizar propiedad
         </button>
+
+        <button
+          type="button"
+          onClick={() => setMobileOpen(!mobileOpen)}
+          className="md:hidden p-2"
+        >
+          {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+        </button>
       </div>
+
+      {mobileOpen && (
+        <div className="md:hidden bg-white border-t px-4 py-4 space-y-2">
+          <button onClick={() => { onNavigate('home'); setMobileOpen(false); }} className="block w-full text-left py-2">Analizar propiedad</button>
+          <button onClick={() => { onNavigate('map'); setMobileOpen(false); }} className="block w-full text-left py-2">Explorar mapa</button>
+          <button onClick={() => { onNavigate('how-it-works'); setMobileOpen(false); }} className="block w-full text-left py-2">Cómo funciona</button>
+        </div>
+      )}
     </header>
   );
 }

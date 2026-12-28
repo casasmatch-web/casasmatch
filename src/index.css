@@ -1,11 +1,14 @@
 @import "tailwindcss";
 
 @theme {
-  --color-hc-petrol: #183F46;
-  --color-hc-bg: #F4F6F3;
+  --color-petrol: #183F46;
+  --color-bg: #F4F6F3;
+  --color-gold: #D6A85F;
 }
 
-html {
+body {
   background-color: #F4F6F3;
-  font-family: system-ui, sans-serif;
+  color: #263238;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  margin: 0;
 }
