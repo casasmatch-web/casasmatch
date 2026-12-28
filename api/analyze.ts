@@ -25,7 +25,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const html = await response.text();
     const base = extractPropertyData(html, url);
 
-    const comparables = await fetchApifyComparables(base.neighborhood);
+    // Comparables en paralelo con timeout corto
+    const comparables = await Promise.race([
+      fetchApifyComparables(base.neighborhood),
+      new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 8000)),
+    ]);
 
     return res.status(200).json({ ...base, comparables });
   } catch (err) {
@@ -39,17 +43,25 @@ async function fetchApifyComparables(neighborhood: string) {
   if (!token || !neighborhood || neighborhood === 'Montevideo') return [];
 
   try {
-    const slug = neighborhood.toLowerCase().replace(/\s+/g, '-').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const slugMap: Record<string, string> = {
+      'Malvín': 'malvin',
+      'Villa Colón': 'villa-colon',
+      'Punta Carretas': 'punta-carretas',
+      'Parque Rodó': 'parque-rodo',
+      'Cordón': 'cordon',
+      'Pocitos Nuevo': 'pocitos',
+    };
+    const slug = slugMap[neighborhood] || neighborhood.toLowerCase().replace(/\s+/g, '-').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     const searchUrl = `https://www.infocasas.com.uy/venta/apartamentos/montevideo/${slug}`;
 
     const runRes = await fetch(
-      `https://api.apify.com/v2/acts/gio21~infocasas-scraper/runs?token=${token}`,
+      `https://api.apify.com/v2/acts/gio21~infocasas-scraper/runs?token=${token}&waitForFinish=15`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           startUrls: [{ url: searchUrl }],
-          maxItems: 12,
+          maxItems: 8,
         }),
       }
     );
@@ -60,16 +72,14 @@ async function fetchApifyComparables(neighborhood: string) {
     const datasetId = run.data?.defaultDatasetId;
     if (!datasetId) return [];
 
-    await new Promise((r) => setTimeout(r, 10000));
-
     const itemsRes = await fetch(
-      `https://api.apify.com/v2/datasets/${datasetId}/items?token=${token}&limit=12`
+      `https://api.apify.com/v2/datasets/${datasetId}/items?token=${token}&limit=8`
     );
     if (!itemsRes.ok) return [];
 
     const items = await itemsRes.json();
 
-    return (items || []).slice(0, 10).map((item: any) => ({
+    return (items || []).slice(0, 8).map((item: any) => ({
       title: item.title || 'Propiedad',
       price: Number(item.price) || 0,
       area: Number(item.area || item.m2 || item.surface) || 0,
