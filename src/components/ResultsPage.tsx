@@ -1,4 +1,5 @@
 import { MapPin, TrendingUp, AlertTriangle, ArrowLeft, ExternalLink, Info } from 'lucide-react';
+import { PropertyMap } from './PropertyMap.tsx';
 
 interface Comparable {
   title: string;
@@ -30,8 +31,25 @@ interface Props {
   onBack: () => void;
 }
 
+// Centros aproximados de barrios de Montevideo (gratis, sin API)
+const neighborhoodCenters: Record<string, [number, number]> = {
+  'Malvín': [-34.895, -56.115],
+  'Pocitos': [-34.908, -56.155],
+  'Punta Carretas': [-34.92, -56.16],
+  'Buceo': [-34.9, -56.13],
+  'Cordón': [-34.90, -56.18],
+  'Centro': [-34.905, -56.19],
+  'Villa Colón': [-34.79, -56.18],
+  'Lezica': [-34.80, -56.17],
+  'Parque Rodó': [-34.915, -56.165],
+  'Carrasco': [-34.88, -56.05],
+  'Tres Cruces': [-34.895, -56.17],
+  'default': [-34.90, -56.16],
+};
+
 export function ResultsPage({ data, onBack }: Props) {
   const result = data;
+  const center = neighborhoodCenters[result.neighborhood] || neighborhoodCenters.default;
 
   const diff = result.pricePerM2 && result.zoneAvg
     ? Math.round(((result.pricePerM2 - result.zoneAvg) / result.zoneAvg) * 100)
@@ -89,6 +107,9 @@ export function ResultsPage({ data, onBack }: Props) {
             </div>
           </div>
         </div>
+
+        {/* Mapa gratuito */}
+        <PropertyMap center={center} neighborhood={result.neighborhood} radiusKm={1} />
 
         <div className="bg-white rounded-2xl shadow-sm p-5 mb-6">
           <h2 className="font-semibold text-[#134E4A] mb-3 flex items-center gap-2"><Info className="w-4 h-4" /> ¿Qué significan estos números?</h2>
