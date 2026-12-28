@@ -563,7 +563,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         reason: enough
           ? "Mediana de los avisos con precio parecido (±25%), metros similares y hasta 3 km. No es el promedio de todo el barrio."
           : "Menos de 3 comparables en ese rango. No se estima un valor para no inventar un precio.",
-        sampleSize: sample.length,
+        sampleSize: kept.length,
         estimatedUsd: estimated,
         medianUsdPerM2: mid ? Math.round(mid) : null,
         subjectVsEstimatePct: vs,
