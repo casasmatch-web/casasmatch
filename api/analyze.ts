@@ -55,7 +55,8 @@ async function fetchDirectComparables(neighborhood: string) {
     const res = await fetch(searchUrl, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        'Accept': 'text/html',
+        'Accept': 'text/html,application/xhtml+xml',
+        'Accept-Language': 'es-UY,es;q=0.9',
       },
     });
 
@@ -63,25 +64,48 @@ async function fetchDirectComparables(neighborhood: string) {
 
     const html = await res.text();
 
-    // Extraer cards básicas de la página de resultados
-    const cardRegex = /<a[^>]+href=["'](https:\/\/www\.infocasas\.com\.uy\/[^"']+)["'][^>]*>[\s\S]*?<img[^>]+src=["']([^"']+)["'][\s\S]*?<[^>]+class=["'][^"']*title[^"']*["'][^>]*>([^<]+)<[\s\S]*?U\$S\s*([\d.]+)[\s\S]*?(\d+)\s*m/gi;
-
     const results: any[] = [];
-    let match;
-    while ((match = cardRegex.exec(html)) !== null && results.length < 8) {
-      const [, url, image, title, priceStr, areaStr] = match;
-      const price = parseFloat(priceStr.replace(/\./g, ''));
-      const area = parseInt(areaStr, 10);
-      if (!url || !price) continue;
+    const seen = new Set<string>();
+
+    // Buscar bloques de listado más flexibles
+    const linkRegex = /href=["'](https:\/\/www\.infocasas\.com\.uy\/(?:venta|apartamento)[^"']+)["']/gi;
+    const links: string[] = [];
+    let m;
+    while ((m = linkRegex.exec(html)) !== null) {
+      const u = m[1].split('?')[0];
+      if (!seen.has(u) && u.includes('/')) {
+        seen.add(u);
+        links.push(u);
+      }
+    }
+
+    // Para cada link candidato, intentar extraer datos cercanos
+    for (const link of links.slice(0, 20)) {
+      if (results.length >= 8) break;
+
+      const idx = html.indexOf(link);
+      if (idx === -1) continue;
+
+      const chunk = html.slice(Math.max(0, idx - 500), idx + 1500);
+
+      const priceMatch = chunk.match(/U\$S\s*([\d.]+)/i);
+      const areaMatch = chunk.match(/(\d+)\s*m²/i) || chunk.match(/(\d+)\s*m2/i);
+      const imgMatch = chunk.match(/src=["'](https?:\/\/[^"']+\.(?:jpg|jpeg|png|webp)[^"']*)["']/i);
+      const titleMatch = chunk.match(/>([^<]{10,80})</);
+
+      const price = priceMatch ? parseFloat(priceMatch[1].replace(/\./g, '')) : 0;
+      const area = areaMatch ? parseInt(areaMatch[1], 10) : 0;
+
+      if (price < 10000) continue;
 
       results.push({
-        title: title.trim().slice(0, 70),
+        title: (titleMatch ? titleMatch[1].trim() : 'Apartamento').slice(0, 70),
         price,
-        area: area || 0,
+        area,
         pricePerM2: area ? Math.round(price / area) : 0,
-        similarity: 80,
-        url,
-        image,
+        similarity: 78,
+        url: link,
+        image: imgMatch ? imgMatch[1] : null,
       });
     }
 
