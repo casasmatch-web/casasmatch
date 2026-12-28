@@ -5,7 +5,6 @@ import { isIP } from "node:net";
 const ALLOWED = new Set(["www.infocasas.com.uy", "infocasas.com.uy"]);
 const MAX_BYTES = 1_800_000;
 const TIMEOUT_MS = 7_000;
-const MAX_PAGES = 2;
 
 function ipv4Blocked(ip: string): boolean {
   const parts = ip.split(".").map(Number);
@@ -206,11 +205,12 @@ function listingFrom(props: Record<string, unknown>): Record<string, unknown> | 
   return null;
 }
 
-function searchRows(props: Record<string, unknown>): { rows: Record<string, unknown>[]; hasMore: boolean } {
+function searchRows(props: Record<string, unknown>): { rows: Record<string, unknown>[]; hasMore: boolean; total: number | null } {
   const search = asRecord(asRecord(props.fetchResult)?.searchFast);
   const data = search?.data;
   const rows = Array.isArray(data) ? (data.filter((item) => asRecord(item)) as Record<string, unknown>[]) : [];
-  return { rows, hasMore: asRecord(search?.paginatorInfo)?.hasMorePages === true };
+  const info = asRecord(search?.paginatorInfo);
+  return { rows, hasMore: info?.hasMorePages === true, total: num(info?.total) };
 }
 
 function haversine(aLat: number, aLng: number, bLat: number, bLng: number): number {
@@ -362,25 +362,43 @@ function median(values: number[]): number | null {
   return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
-async function loadRoot(root: string, subject: Subject) {
-  const rows: Record<string, unknown>[] = [];
-  const seen = new Set<string>();
+function pageUrl(root: string, page: number): string {
+  if (page === 1) return root;
+  const [path, query] = root.split("?");
+  const paged = `${path}/pagina${page}`;
+  return query ? `${paged}?${query}` : paged;
+}
+
+async function loadInto(
+  root: string,
+  subject: Subject,
+  rows: Record<string, unknown>[],
+  seen: Set<string>,
+  maxPages: number,
+) {
   let pages = 0;
-  for (let page = 1; page <= MAX_PAGES; page += 1) {
-    const url = page === 1 ? root : `${root}/pagina${page}`;
-    const html = await follow(parseHttps(url));
+  let total: number | null = null;
+  for (let page = 1; page <= maxPages; page += 1) {
+    let html: string;
+    try {
+      html = await follow(parseHttps(pageUrl(root, page)));
+    } catch (err) {
+      if (page === 1) throw err;
+      break;
+    }
     pages += 1;
     const props = pagePropsOf(html);
-    const bundle = props ? searchRows(props) : { rows: [], hasMore: false };
+    const bundle = props ? searchRows(props) : { rows: [], hasMore: false, total: null };
+    if (bundle.total) total = bundle.total;
     for (const row of bundle.rows) {
       const key = row.id != null ? String(row.id) : str(row.link) || "";
       if (!key || seen.has(key)) continue;
       seen.add(key);
       rows.push(row);
     }
-    if (!bundle.hasMore || score(subject, rows).kept.length >= 6) break;
+    if (!bundle.hasMore || score(subject, rows).kept.length >= 8) break;
   }
-  return { rows, pages };
+  return { pages, total };
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -401,9 +419,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       "No se abre cada comparable para comprobar si sigue vigente.",
     ];
     const roots = searchRoots(subject);
-    let rows: Record<string, unknown>[] = [];
+    const rows: Record<string, unknown>[] = [];
+    const seen = new Set<string>();
     let pages = 0;
     let usedUrl: string | null = null;
+    let totalInZone: number | null = null;
     if (!roots.length) {
       limitations.push(
         subject.operation && /alquiler/i.test(subject.operation)
@@ -411,16 +431,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           : "La ficha no trae departamento, así que no se buscó la zona.",
       );
     } else {
-      for (const root of roots) {
+      const specific = roots[0]!;
+      const targets = [`${specific}/baratos`, `${specific}?order=0`, specific];
+      for (const target of targets) {
         try {
-          const loaded = await loadRoot(root, subject);
-          rows = loaded.rows;
-          pages = loaded.pages;
-          usedUrl = root;
-          if (rows.length) break;
+          const loaded = await loadInto(target, subject, rows, seen, target.endsWith("/baratos") ? 2 : 1);
+          pages += loaded.pages;
+          if (loaded.total) totalInZone = loaded.total;
+          usedUrl = target;
+          if (score(subject, rows).kept.length >= 3) break;
         } catch {
           limitations.push("No se pudo leer una de las búsquedas de la zona.");
         }
+      }
+      if (!rows.length) limitations.push("La búsqueda de la zona no devolvió avisos.");
+      if (totalInZone && totalInZone > rows.length) {
+        limitations.push(
+          `En esa búsqueda hay ${totalInZone} avisos. No se muestran todos: solo entran los de precio ±25%, metros parecidos y hasta 3 km.`,
+        );
       }
     }
 
@@ -459,12 +487,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         pages,
         bandLowUsd: subject.price ? Math.round(subject.price * 0.75) : null,
         bandHighUsd: subject.price ? Math.round(subject.price * 1.25) : null,
+        totalInZone,
       },
       valuation: {
         available: Boolean(enough),
         reason: enough
-          ? "Mediana de USD/m² de los comparables que pasaron los filtros, por los m² de la ficha."
-          : "Menos de 3 comparables válidos. No se estima un valor para no inventar un precio.",
+          ? "Mediana de los avisos con precio parecido (±25%), metros similares y hasta 3 km. No es el promedio de todo el barrio."
+          : "Menos de 3 comparables en ese rango. No se estima un valor para no inventar un precio.",
         sampleSize: kept.length,
         estimatedUsd: estimated,
         medianUsdPerM2: mid ? Math.round(mid) : null,
