@@ -25,7 +25,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const html = await response.text();
     const base = extractPropertyData(html, url);
 
-    const comparables = await fetchDirectComparables(base.neighborhood);
+    const comparables = await fetchComparablesFromNextData(base.neighborhood);
 
     return res.status(200).json({ ...base, comparables });
   } catch (err) {
@@ -34,7 +34,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 }
 
-async function fetchDirectComparables(neighborhood: string) {
+function extractNextData(html: string): any {
+  const m = html.match(/<script\s+id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/i);
+  if (!m) return null;
+  try {
+    return JSON.parse(m[1]);
+  } catch {
+    return null;
+  }
+}
+
+async function fetchComparablesFromNextData(neighborhood: string) {
   if (!neighborhood || neighborhood === 'Montevideo') return [];
 
   const slugMap: Record<string, string> = {
@@ -64,42 +74,41 @@ async function fetchDirectComparables(neighborhood: string) {
     if (!res.ok) return [];
 
     const html = await res.text();
-    const results: any[] = [];
-    const seen = new Set<string>();
+    const next = extractNextData(html);
+    if (!next) return [];
 
-    const linkRegex = /href=["'](https:\/\/www\.infocasas\.com\.uy\/[^"']+\/\d+)["']/gi;
-    let m;
-    while ((m = linkRegex.exec(html)) !== null && results.length < 10) {
-      const link = m[1].split('?')[0];
-      if (seen.has(link)) continue;
-      seen.add(link);
+    // Buscar el array de listings en pageProps
+    const pageProps = next?.props?.pageProps || {};
+    let listings: any[] = [];
 
-      const idx = html.indexOf(link);
-      if (idx === -1) continue;
-
-      const chunk = html.slice(Math.max(0, idx - 800), idx + 2000);
-      const priceMatch = chunk.match(/U\$S\s*([\d.]+)/i);
-      const areaMatch = chunk.match(/(\d+)\s*m²/i) || chunk.match(/(\d+)\s*m2/i);
-      const imgMatch = chunk.match(/src=["'](https?:\/\/cdn2\.infocasas[^"']+)["']/i);
-      const titleMatch = chunk.match(/>([A-ZÁÉÍÓÚ][^<]{8,60})</);
-
-      const price = priceMatch ? parseFloat(priceMatch[1].replace(/\./g, '')) : 0;
-      if (price < 15000) continue;
-
-      const area = areaMatch ? parseInt(areaMatch[1], 10) : 0;
-
-      results.push({
-        title: (titleMatch ? titleMatch[1].trim() : 'Apartamento en ' + neighborhood).slice(0, 70),
-        price,
-        area,
-        pricePerM2: area ? Math.round(price / area) : 0,
-        similarity: 75,
-        url: link,
-        image: imgMatch ? imgMatch[1] : null,
-      });
+    if (Array.isArray(pageProps.listings)) listings = pageProps.listings;
+    else if (Array.isArray(pageProps.data?.listings)) listings = pageProps.data.listings;
+    else if (Array.isArray(pageProps.searchResults)) listings = pageProps.searchResults;
+    else {
+      // Buscar cualquier array de objetos con price y url
+      const str = JSON.stringify(pageProps);
+      const match = str.match(/"listings"\s*:\s*(\[[\s\S]*?\])/);
+      if (match) {
+        try { listings = JSON.parse(match[1]); } catch {}
+      }
     }
 
-    return results;
+    return listings.slice(0, 10).map((item: any) => {
+      const price = Number(item.price || item.precio || 0);
+      const area = Number(item.area || item.m2 || item.superficie || 0);
+      const img = item.image || item.images?.[0] || item.foto || null;
+      const url = item.url || item.link || (item.id ? `https://www.infocasas.com.uy/${item.slug || 'propiedad'}/${item.id}` : null);
+
+      return {
+        title: (item.title || item.titulo || 'Apartamento').slice(0, 70),
+        price,
+        area,
+        pricePerM2: area && price ? Math.round(price / area) : 0,
+        similarity: 80,
+        url,
+        image: img,
+      };
+    }).filter((c) => c.price > 10000 && c.url);
   } catch {
     return [];
   }
@@ -109,31 +118,27 @@ function extractPropertyData(html: string, url: string) {
   const isInfoCasas = url.includes('infocasas');
   const isML = url.includes('mercadolibre');
 
+  const next = extractNextData(html);
+  const listing = next?.props?.pageProps?.data || next?.props?.pageProps?.listing || {};
+
   const priceMatch = html.match(/U\$S\s*([\d.]+)/i) || html.match(/USD\s*([\d.]+)/i);
   const areaMatch = html.match(/(\d+)\s*m²/i) || html.match(/(\d+)\s*m2/i);
   const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
 
-  // Mejor detección de barrio: buscar en el JSON-LD o cerca de "barrio"
   let neighborhood = 'Montevideo';
-  const jsonMatch = html.match(/"addressLocality"\s*:\s*"([^"]+)"/i);
-  if (jsonMatch) {
-    neighborhood = jsonMatch[1];
-  } else {
-    const locMatch = html.match(/(?:barrio|zona|ubicación)[^<]{0,40}(Pocitos|Malvín|Cordón|Centro|Villa Colón|Lezica|Buceo|Punta Carretas|Carrasco|Parque Rodó|Pocitos Nuevo)/i);
+  if (listing.neighborhood) neighborhood = listing.neighborhood;
+  else if (listing.barrio) neighborhood = listing.barrio;
+  else {
+    const locMatch = html.match(/(?:barrio|zona)[^<]{0,30}(Pocitos|Malvín|Cordón|Centro|Villa Colón|Lezica|Buceo|Punta Carretas|Carrasco|Parque Rodó)/i);
     if (locMatch) neighborhood = locMatch[1];
-    else {
-      const any = html.match(/Pocitos|Malvín|Cordón|Centro|Villa Colón|Lezica|Buceo|Punta Carretas|Carrasco|Parque Rodó/);
-      if (any) neighborhood = any[0];
-    }
   }
 
-  const imageMatch = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)
-    || html.match(/<img[^>]+src=["'](https?:\/\/cdn2\.infocasas[^"']+)["']/i);
+  const imageMatch = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
 
-  const price = priceMatch ? parseFloat(priceMatch[1].replace(/\./g, '')) : null;
-  const area = areaMatch ? parseInt(areaMatch[1], 10) : null;
-  const title = titleMatch ? titleMatch[1].replace(/\s+/g, ' ').trim() : 'Propiedad';
-  const image = imageMatch ? imageMatch[1] : null;
+  const price = listing.price || (priceMatch ? parseFloat(priceMatch[1].replace(/\./g, '')) : null);
+  const area = listing.area || listing.m2 || (areaMatch ? parseInt(areaMatch[1], 10) : null);
+  const title = listing.title || (titleMatch ? titleMatch[1].replace(/\s+/g, ' ').trim() : 'Propiedad');
+  const image = listing.image || imageMatch?.[1] || null;
 
   const pricePerM2 = price && area ? Math.round(price / area) : null;
 
@@ -162,7 +167,7 @@ function extractPropertyData(html: string, url: string) {
 
   return {
     url,
-    title: title.slice(0, 80),
+    title: String(title).slice(0, 80),
     price, area, pricePerM2, zoneAvg, verdict, score, neighborhood, image,
     source: isInfoCasas ? 'InfoCasas' : isML ? 'Mercado Libre' : 'Otro',
   };
