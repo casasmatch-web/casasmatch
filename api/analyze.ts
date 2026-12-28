@@ -91,35 +91,36 @@ async function fetchComparablesFromNextData(subject: any) {
       let score = 50;
       let distanceKm: number | null = null;
 
-      // Distancia
+      // Distancia (máx 3 km)
       if (subjectLat && subjectLng && lat && lng) {
         distanceKm = haversineKm(subjectLat, subjectLng, lat, lng);
         if (distanceKm > 3) return null;
         if (distanceKm <= 1) score += 25;
-        else if (distanceKm <= 2) score += 15;
-        else score += 5;
+        else if (distanceKm <= 2) score += 12;
+        else score += 4;
       }
 
-      // Precio (±40%)
+      // Precio: ±15% (ej. 80k → 68k–92k)
       if (subjectPrice && price) {
         const ratio = price / subjectPrice;
-        if (ratio < 0.6 || ratio > 1.6) return null;
-        if (ratio >= 0.8 && ratio <= 1.25) score += 20;
-        else score += 8;
+        if (ratio < 0.85 || ratio > 1.15) return null;
+        if (ratio >= 0.92 && ratio <= 1.08) score += 25;
+        else score += 10;
       }
 
-      // Metraje (±30%)
+      // Metraje: ±25%
       if (subjectArea && area) {
         const ratio = area / subjectArea;
-        if (ratio < 0.6 || ratio > 1.5) return null;
-        if (ratio >= 0.8 && ratio <= 1.25) score += 15;
-        else score += 5;
+        if (ratio < 0.75 || ratio > 1.3) return null;
+        if (ratio >= 0.9 && ratio <= 1.1) score += 15;
+        else score += 6;
       }
 
       // Dormitorios
       if (subjectBeds && beds) {
-        if (beds === subjectBeds) score += 10;
+        if (beds === subjectBeds) score += 12;
         else if (Math.abs(beds - subjectBeds) === 1) score += 4;
+        else return null;
       }
 
       const img = item.img || (Array.isArray(item.images) && item.images[0]?.url) || null;
