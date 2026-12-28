@@ -63,7 +63,7 @@ async function fetchApifyComparables(neighborhood: string) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           startUrls: [{ url: searchUrl }],
-          maxItems: 10,
+          maxItems: 15,
         }),
       }
     );
@@ -75,23 +75,29 @@ async function fetchApifyComparables(neighborhood: string) {
     if (!datasetId) return [];
 
     const itemsRes = await fetch(
-      `https://api.apify.com/v2/datasets/${datasetId}/items?token=${token}&limit=10`
+      `https://api.apify.com/v2/datasets/${datasetId}/items?token=${token}&limit=15`
     );
     if (!itemsRes.ok) return [];
 
     const items = await itemsRes.json();
 
-    return (items || []).slice(0, 8).map((item: any) => ({
+    // Filtrar estrictamente por barrio
+    const needle = neighborhood.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const filtered = (items || []).filter((item: any) => {
+      const text = `${item.title || ''} ${item.url || ''} ${item.location || ''}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      return text.includes(needle);
+    });
+
+    return filtered.slice(0, 8).map((item: any) => ({
       title: item.title || 'Propiedad',
       price: Number(item.price) || 0,
       area: Number(item.area || item.m2 || item.surface) || 0,
       pricePerM2: item.price && (item.area || item.m2)
         ? Math.round(Number(item.price) / Number(item.area || item.m2))
         : 0,
-      similarity: 85,
+      similarity: 88,
       url: item.url || item.link,
       image: item.image || item.imageUrl || (Array.isArray(item.images) ? item.images[0] : null),
-      note: `En ${neighborhood}`,
     }));
   } catch {
     return [];
