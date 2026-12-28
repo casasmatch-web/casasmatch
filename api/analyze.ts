@@ -88,39 +88,38 @@ async function fetchComparablesFromNextData(subject: any) {
       const lat = item.latitude;
       const lng = item.longitude;
 
-      let score = 50;
+      let score = 40;
       let distanceKm: number | null = null;
 
       // Distancia (máx 3 km)
       if (subjectLat && subjectLng && lat && lng) {
         distanceKm = haversineKm(subjectLat, subjectLng, lat, lng);
         if (distanceKm > 3) return null;
-        if (distanceKm <= 1) score += 25;
-        else if (distanceKm <= 2) score += 12;
-        else score += 4;
+        if (distanceKm <= 1) score += 20;
+        else if (distanceKm <= 2) score += 10;
+        else score += 3;
       }
 
-      // Precio: ±15% (ej. 80k → 68k–92k)
+      // Precio: ±25% (80k → 60k–100k)
       if (subjectPrice && price) {
         const ratio = price / subjectPrice;
-        if (ratio < 0.85 || ratio > 1.15) return null;
-        if (ratio >= 0.92 && ratio <= 1.08) score += 25;
+        if (ratio < 0.75 || ratio > 1.25) return null;
+        if (ratio >= 0.9 && ratio <= 1.1) score += 25;
         else score += 10;
       }
 
-      // Metraje: ±25%
+      // Metraje: ±30%
       if (subjectArea && area) {
         const ratio = area / subjectArea;
-        if (ratio < 0.75 || ratio > 1.3) return null;
-        if (ratio >= 0.9 && ratio <= 1.1) score += 15;
-        else score += 6;
+        if (ratio < 0.7 || ratio > 1.4) return null;
+        if (ratio >= 0.85 && ratio <= 1.15) score += 15;
+        else score += 5;
       }
 
-      // Dormitorios
+      // Dormitorios (no descarta, solo suma)
       if (subjectBeds && beds) {
-        if (beds === subjectBeds) score += 12;
-        else if (Math.abs(beds - subjectBeds) === 1) score += 4;
-        else return null;
+        if (beds === subjectBeds) score += 15;
+        else if (Math.abs(beds - subjectBeds) === 1) score += 6;
       }
 
       const img = item.img || (Array.isArray(item.images) && item.images[0]?.url) || null;
