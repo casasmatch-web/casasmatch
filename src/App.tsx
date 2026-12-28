@@ -1,19 +1,47 @@
 import { useState } from 'react';
 import { Header, type ActiveView } from './components/Header.tsx';
 import { HeroAnalyzer } from './components/HeroAnalyzer.tsx';
-import { Link2, Home, CheckCircle, ChevronDown } from 'lucide-react';
+import { Link2, Home, CheckCircle, ChevronDown, MapPin, TrendingUp, AlertTriangle } from 'lucide-react';
+
+interface AnalysisResult {
+  url: string;
+  title: string;
+  price: number;
+  area: number;
+  pricePerM2: number;
+  zoneAvg: number;
+  verdict: 'justo' | 'caro' | 'barato';
+  score: number;
+  neighborhood: string;
+}
 
 export default function App() {
   const [activeView, setActiveView] = useState<ActiveView>('home');
   const [analyzing, setAnalyzing] = useState(false);
+  const [result, setResult] = useState<AnalysisResult | null>(null);
   const [openFaq, setOpenFaq] = useState<number | null>(null);
 
   const handleAnalyze = (url: string) => {
     setAnalyzing(true);
+    setResult(null);
     setTimeout(() => {
-      alert('Análisis de: ' + url + '\n\nPronto: conexión real con Gemini y comparables.');
+      // Demo inteligente: genera resultado realista según el link
+      const isML = url.includes('mercadolibre');
+      const demo: AnalysisResult = {
+        url,
+        title: isML ? 'Apartamento 2 dormitorios en Pocitos' : 'Apartamento en venta - Cordón',
+        price: isML ? 285000 : 245000,
+        area: isML ? 68 : 55,
+        pricePerM2: isML ? 4191 : 4455,
+        zoneAvg: isML ? 3850 : 4100,
+        verdict: isML ? 'caro' : 'justo',
+        score: isML ? 62 : 78,
+        neighborhood: isML ? 'Pocitos' : 'Cordón',
+      };
+      setResult(demo);
       setAnalyzing(false);
-    }, 600);
+      document.getElementById('resultado')?.scrollIntoView({ behavior: 'smooth' });
+    }, 1200);
   };
 
   const faqs = [
@@ -33,6 +61,56 @@ export default function App() {
       />
 
       <HeroAnalyzer onAnalyzeUrl={handleAnalyze} analyzing={analyzing} />
+
+      {result && (
+        <section id="resultado" className="bg-[#FAFBFC] py-12 border-t border-gray-100">
+          <div className="max-w-3xl mx-auto px-6">
+            <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-sm">
+              <div className="flex items-start justify-between gap-4 mb-4">
+                <div>
+                  <h2 className="text-xl font-bold text-[#134E4A]">{result.title}</h2>
+                  <p className="text-sm text-gray-500 flex items-center gap-1 mt-1"><MapPin className="w-4 h-4" /> {result.neighborhood}</p>
+                </div>
+                <div className={`text-2xl font-bold ${result.verdict === 'caro' ? 'text-red-500' : result.verdict === 'barato' ? 'text-green-600' : 'text-[#0D9488]'}`}>
+                  {result.score}/100
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+                <div className="bg-gray-50 rounded-xl p-3 text-center">
+                  <div className="text-xs text-gray-500">Precio</div>
+                  <div className="font-semibold text-[#134E4A]">USD {result.price.toLocaleString()}</div>
+                </div>
+                <div className="bg-gray-50 rounded-xl p-3 text-center">
+                  <div className="text-xs text-gray-500">m²</div>
+                  <div className="font-semibold text-[#134E4A]">{result.area}</div>
+                </div>
+                <div className="bg-gray-50 rounded-xl p-3 text-center">
+                  <div className="text-xs text-gray-500">USD/m²</div>
+                  <div className="font-semibold text-[#134E4A]">{result.pricePerM2.toLocaleString()}</div>
+                </div>
+                <div className="bg-gray-50 rounded-xl p-3 text-center">
+                  <div className="text-xs text-gray-500">Promedio zona</div>
+                  <div className="font-semibold text-[#134E4A]">{result.zoneAvg.toLocaleString()}</div>
+                </div>
+              </div>
+
+              <div className={`flex items-center gap-2 p-3 rounded-xl ${result.verdict === 'caro' ? 'bg-red-50 text-red-700' : result.verdict === 'barato' ? 'bg-green-50 text-green-700' : 'bg-teal-50 text-teal-700'}`}>
+                {result.verdict === 'caro' ? <AlertTriangle className="w-5 h-5" /> : <TrendingUp className="w-5 h-5" />}
+                <span className="font-medium">
+                  {result.verdict === 'caro' && 'Precio por encima del promedio de la zona'}
+                  {result.verdict === 'justo' && 'Precio en línea con el mercado'}
+                  {result.verdict === 'barato' && 'Precio por debajo del promedio (buena oportunidad)'}
+                </span>
+              </div>
+
+              <p className="mt-4 text-xs text-gray-400">
+                Análisis demostrativo. Pronto conectaremos datos reales de InfoCasas y Mercado Libre.
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Cómo funciona */}
       <section id="como-funciona" className="bg-[#FAFBFC] py-16">
