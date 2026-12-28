@@ -378,6 +378,20 @@ function median(values: number[]): number | null {
   return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
+function uniqueComps(items: Array<Record<string, unknown>>) {
+  const used: Array<Record<string, unknown>> = [];
+  for (const item of items) {
+    const clone = used.some((prev) =>
+      prev.price === item.price &&
+      prev.area === item.area &&
+      prev.bedrooms === item.bedrooms &&
+      prev.distanceKm === item.distanceKm &&
+      prev.source !== item.source);
+    if (!clone) used.push(item);
+  }
+  return used;
+}
+
 function pageUrl(root: string, page: number): string {
   if (page === 1) return root;
   const [path, query] = root.split("?");
@@ -503,9 +517,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const { kept, discarded } = score(subject, rows);
-    const perM2 = kept.map((item) => Number(item.pricePerM2)).filter((n) => n > 0);
+    const sample = uniqueComps(kept);
+    const perM2 = sample.map((item) => Number(item.pricePerM2)).filter((n) => n > 0);
     const mid = median(perM2);
-    const enough = kept.length >= 3 && mid != null && subject.area != null;
+    const enough = sample.length >= 3 && mid != null && subject.area != null;
     const estimated = enough ? Math.round(mid! * subject.area!) : null;
     const vs = estimated && subject.price ? Math.round(((subject.price - estimated) / estimated) * 100) : null;
 
@@ -548,11 +563,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         reason: enough
           ? "Mediana de los avisos con precio parecido (±25%), metros similares y hasta 3 km. No es el promedio de todo el barrio."
           : "Menos de 3 comparables en ese rango. No se estima un valor para no inventar un precio.",
-        sampleSize: kept.length,
+        sampleSize: sample.length,
         estimatedUsd: estimated,
         medianUsdPerM2: mid ? Math.round(mid) : null,
         subjectVsEstimatePct: vs,
-        uncertainty: kept.length >= 6 && kept.every((item) => item.distanceKm != null) ? "media" : "alta",
+        uncertainty: sample.length >= 6 && sample.every((item) => item.distanceKm != null) ? "media" : "alta",
       },
       limitations,
     });
@@ -763,7 +778,7 @@ async function casaswebRows(subject: Subject, fetchHtml: (url: string) => Promis
       source: "Casasweb",
     });
   }
-  return { rows, note: links.length ? `Se abrieron ${links.length} fichas del mismo dormitorio. ${rows.length} quedaron en el rango.` : "El listado no mostró fichas de ese dormitorio." };
+  return { rows, note: links.length ? `Se abrieron ${links.length} fichas del mismo dormitorio. ${rows.length} ${rows.length === 1 ? "quedó" : "quedaron"} en el rango.` : "El listado no mostró fichas de ese dormitorio." };
 }
 
 function casaswebLinks(html: string, subject: Subject): string[] {
