@@ -11,19 +11,13 @@ export function Header({ onNavigate, onStartAnalyze }: HeaderProps) {
     <header className="bg-white border-b border-gray-100">
       <div className="max-w-6xl mx-auto px-6 h-20 flex items-center justify-between">
         <button onClick={() => onNavigate('home')} className="flex items-center gap-2.5">
-          {/* House + pin icon */}
+          {/* House + pin centered */}
           <svg className="w-10 h-10" viewBox="0 0 40 40" fill="none">
-            <path d="M20 4L6 16v18a2 2 0 002 2h24a2 2 0 002-2V16L20 4z" stroke="url(#logoGrad)" strokeWidth="2.5" fill="none" />
-            <path d="M20 14c-2.2 0-4 1.8-4 4 0 3 4 7 4 7s4-4 4-7c0-2.2-1.8-4-4-4zm0 5.5a1.5 1.5 0 110-3 1.5 1.5 0 010 3z" fill="url(#logoGrad)" />
-            <defs>
-              <linearGradient id="logoGrad" x1="6" y1="4" x2="34" y2="36" gradientUnits="userSpaceOnUse">
-                <stop stopColor="#0D9488" />
-                <stop offset="1" stopColor="#14B8A6" />
-              </linearGradient>
-            </defs>
+            <path d="M20 6L8 16.5V32a2 2 0 002 2h20a2 2 0 002-2V16.5L20 6z" stroke="#0D9488" strokeWidth="2.2" strokeLinejoin="round" fill="none" />
+            <circle cx="20" cy="20" r="3.2" fill="#0D9488" />
+            <path d="M20 23.2L20 27" stroke="#0D9488" strokeWidth="2.2" strokeLinecap="round" />
           </svg>
 
-          {/* Wordmark */}
           <div className="text-left leading-none">
             <div className="text-[22px] font-bold tracking-tight" style={{ fontFamily: 'Plus Jakarta Sans, system-ui, sans-serif' }}>
               <span className="text-[#0F766E]">Casas</span><span className="text-[#F97316]">Match</span>
@@ -42,7 +36,7 @@ export function Header({ onNavigate, onStartAnalyze }: HeaderProps) {
 
         <button
           onClick={onStartAnalyze}
-          className="border-2 border-[#0F766E] text-[#0F766E] text-sm font-medium px-5 py-2 rounded-full hover:bg-[#0F766E] hover:text-white transition"
+          className="bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-medium px-5 py-2.5 rounded-full transition"
         >
           Contacto
         </button>

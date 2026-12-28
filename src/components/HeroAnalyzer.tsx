@@ -21,7 +21,7 @@ export function HeroAnalyzer({ onAnalyzeUrl, analyzing = false }: HeroAnalyzerPr
         <h1 className="text-4xl md:text-5xl font-bold text-[#1A2E32] leading-[1.1] tracking-tight">
           Pegá el link y sabé<br />
           <span className="text-[#0D9488]">si el precio</span>{' '}
-          <span className="text-[#F43F5E]">es justo</span>
+          <span className="text-[#F97316]">es justo</span>
         </h1>
 
         <p className="mt-5 text-lg text-gray-600 max-w-xl mx-auto">
@@ -42,7 +42,7 @@ export function HeroAnalyzer({ onAnalyzeUrl, analyzing = false }: HeroAnalyzerPr
           <button
             type="submit"
             disabled={analyzing}
-            className="h-14 px-6 bg-[#F43F5E] hover:bg-[#E11D48] text-white font-medium rounded-xl disabled:opacity-60 transition flex items-center justify-center gap-2 whitespace-nowrap"
+            className="h-14 px-6 bg-[#F97316] hover:bg-[#EA580C] text-white font-medium rounded-xl disabled:opacity-60 transition flex items-center justify-center gap-2 whitespace-nowrap"
           >
             {analyzing ? 'Analizando...' : 'Analizar propiedad'} <ArrowRight className="w-4 h-4" />
           </button>
