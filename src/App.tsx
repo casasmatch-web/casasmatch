@@ -6,42 +6,47 @@ import { Link2, Home, CheckCircle, ChevronDown, MapPin, TrendingUp, AlertTriangl
 interface AnalysisResult {
   url: string;
   title: string;
-  price: number;
-  area: number;
-  pricePerM2: number;
+  price: number | null;
+  area: number | null;
+  pricePerM2: number | null;
   zoneAvg: number;
   verdict: 'justo' | 'caro' | 'barato';
   score: number;
   neighborhood: string;
+  source?: string;
 }
 
 export default function App() {
   const [activeView, setActiveView] = useState<ActiveView>('home');
   const [analyzing, setAnalyzing] = useState(false);
   const [result, setResult] = useState<AnalysisResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [openFaq, setOpenFaq] = useState<number | null>(null);
 
-  const handleAnalyze = (url: string) => {
+  const handleAnalyze = async (url: string) => {
     setAnalyzing(true);
     setResult(null);
-    setTimeout(() => {
-      // Demo inteligente: genera resultado realista según el link
-      const isML = url.includes('mercadolibre');
-      const demo: AnalysisResult = {
-        url,
-        title: isML ? 'Apartamento 2 dormitorios en Pocitos' : 'Apartamento en venta - Cordón',
-        price: isML ? 285000 : 245000,
-        area: isML ? 68 : 55,
-        pricePerM2: isML ? 4191 : 4455,
-        zoneAvg: isML ? 3850 : 4100,
-        verdict: isML ? 'caro' : 'justo',
-        score: isML ? 62 : 78,
-        neighborhood: isML ? 'Pocitos' : 'Cordón',
-      };
-      setResult(demo);
+    setError(null);
+    try {
+      const res = await fetch('/api/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'No se pudo analizar el link');
+      } else {
+        setResult(data);
+        setTimeout(() => {
+          document.getElementById('resultado')?.scrollIntoView({ behavior: 'smooth' });
+        }, 100);
+      }
+    } catch {
+      setError('Error de conexión. Probá de nuevo.');
+    } finally {
       setAnalyzing(false);
-      document.getElementById('resultado')?.scrollIntoView({ behavior: 'smooth' });
-    }, 1200);
+    }
   };
 
   const faqs = [
@@ -62,6 +67,12 @@ export default function App() {
 
       <HeroAnalyzer onAnalyzeUrl={handleAnalyze} analyzing={analyzing} />
 
+      {error && (
+        <div className="max-w-3xl mx-auto px-6 mt-4">
+          <div className="bg-red-50 text-red-700 p-4 rounded-xl text-sm">{error}</div>
+        </div>
+      )}
+
       {result && (
         <section id="resultado" className="bg-[#FAFBFC] py-12 border-t border-gray-100">
           <div className="max-w-3xl mx-auto px-6">
@@ -79,15 +90,15 @@ export default function App() {
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
                 <div className="bg-gray-50 rounded-xl p-3 text-center">
                   <div className="text-xs text-gray-500">Precio</div>
-                  <div className="font-semibold text-[#134E4A]">USD {result.price.toLocaleString()}</div>
+                  <div className="font-semibold text-[#134E4A]">{result.price ? `USD ${result.price.toLocaleString()}` : '-'}</div>
                 </div>
                 <div className="bg-gray-50 rounded-xl p-3 text-center">
                   <div className="text-xs text-gray-500">m²</div>
-                  <div className="font-semibold text-[#134E4A]">{result.area}</div>
+                  <div className="font-semibold text-[#134E4A]">{result.area ?? '-'}</div>
                 </div>
                 <div className="bg-gray-50 rounded-xl p-3 text-center">
                   <div className="text-xs text-gray-500">USD/m²</div>
-                  <div className="font-semibold text-[#134E4A]">{result.pricePerM2.toLocaleString()}</div>
+                  <div className="font-semibold text-[#134E4A]">{result.pricePerM2 ? result.pricePerM2.toLocaleString() : '-'}</div>
                 </div>
                 <div className="bg-gray-50 rounded-xl p-3 text-center">
                   <div className="text-xs text-gray-500">Promedio zona</div>
@@ -105,7 +116,7 @@ export default function App() {
               </div>
 
               <p className="mt-4 text-xs text-gray-400">
-                Análisis demostrativo. Pronto conectaremos datos reales de InfoCasas y Mercado Libre.
+                Datos extraídos de {result.source || 'el aviso'}. Promedios de zona aproximados.
               </p>
             </div>
           </div>
