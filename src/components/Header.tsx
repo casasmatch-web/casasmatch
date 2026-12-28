@@ -1,5 +1,3 @@
-import { useState } from 'react';
-
 export type ActiveView = 'home' | 'results' | 'map' | 'how-it-works' | 'manual';
 
 interface HeaderProps {
@@ -13,12 +11,22 @@ export function Header({ onNavigate, onStartAnalyze }: HeaderProps) {
     <header className="bg-white border-b border-gray-100">
       <div className="max-w-6xl mx-auto px-6 h-20 flex items-center justify-between">
         <button onClick={() => onNavigate('home')} className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-gradient-to-br from-[#0D9488] to-[#14B8A6] rounded-xl flex items-center justify-center">
-            <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
+          {/* Logo icon */}
+          <div className="w-11 h-11 bg-[#0D9488] rounded-xl flex items-center justify-center shrink-0">
+            <svg className="w-6 h-6 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+              <polyline points="9 22 9 12 15 12 15 22" />
+            </svg>
           </div>
-          <div>
-            <div className="text-xl font-bold text-[#134E4A] leading-none" style={{ fontFamily: 'Plus Jakarta Sans' }}>CasasMatch</div>
-            <div className="text-[10px] tracking-[0.15em] text-gray-400 font-medium mt-0.5">- ANÁLISIS INMOBILIARIO URUGUAY -</div>
+
+          {/* Text */}
+          <div className="text-left">
+            <div className="text-[22px] font-bold text-[#0F766E] leading-none tracking-tight" style={{ fontFamily: 'Plus Jakarta Sans, system-ui, sans-serif' }}>
+              CasasMatch
+            </div>
+            <div className="text-[11px] tracking-[0.12em] text-[#0F766E]/70 font-medium mt-1 uppercase">
+              Análisis Inmobiliario Uruguay
+            </div>
           </div>
         </button>
 
