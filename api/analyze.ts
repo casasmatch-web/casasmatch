@@ -46,6 +46,8 @@ async function fetchDirectComparables(neighborhood: string) {
     'Pocitos Nuevo': 'pocitos',
     'Buceo': 'bucero',
     'Pocitos': 'pocitos',
+    'Centro': 'centro',
+    'Carrasco': 'carrasco',
   };
 
   const slug = slugMap[neighborhood] || neighborhood.toLowerCase().replace(/\s+/g, '-').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -54,56 +56,44 @@ async function fetchDirectComparables(neighborhood: string) {
   try {
     const res = await fetch(searchUrl, {
       headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml',
-        'Accept-Language': 'es-UY,es;q=0.9',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        'Accept': 'text/html',
       },
     });
 
     if (!res.ok) return [];
 
     const html = await res.text();
-
     const results: any[] = [];
     const seen = new Set<string>();
 
-    // Buscar bloques de listado más flexibles
-    const linkRegex = /href=["'](https:\/\/www\.infocasas\.com\.uy\/(?:venta|apartamento)[^"']+)["']/gi;
-    const links: string[] = [];
+    const linkRegex = /href=["'](https:\/\/www\.infocasas\.com\.uy\/[^"']+\/\d+)["']/gi;
     let m;
-    while ((m = linkRegex.exec(html)) !== null) {
-      const u = m[1].split('?')[0];
-      if (!seen.has(u) && u.includes('/')) {
-        seen.add(u);
-        links.push(u);
-      }
-    }
-
-    // Para cada link candidato, intentar extraer datos cercanos
-    for (const link of links.slice(0, 20)) {
-      if (results.length >= 8) break;
+    while ((m = linkRegex.exec(html)) !== null && results.length < 10) {
+      const link = m[1].split('?')[0];
+      if (seen.has(link)) continue;
+      seen.add(link);
 
       const idx = html.indexOf(link);
       if (idx === -1) continue;
 
-      const chunk = html.slice(Math.max(0, idx - 500), idx + 1500);
-
+      const chunk = html.slice(Math.max(0, idx - 800), idx + 2000);
       const priceMatch = chunk.match(/U\$S\s*([\d.]+)/i);
       const areaMatch = chunk.match(/(\d+)\s*m²/i) || chunk.match(/(\d+)\s*m2/i);
-      const imgMatch = chunk.match(/src=["'](https?:\/\/[^"']+\.(?:jpg|jpeg|png|webp)[^"']*)["']/i);
-      const titleMatch = chunk.match(/>([^<]{10,80})</);
+      const imgMatch = chunk.match(/src=["'](https?:\/\/cdn2\.infocasas[^"']+)["']/i);
+      const titleMatch = chunk.match(/>([A-ZÁÉÍÓÚ][^<]{8,60})</);
 
       const price = priceMatch ? parseFloat(priceMatch[1].replace(/\./g, '')) : 0;
+      if (price < 15000) continue;
+
       const area = areaMatch ? parseInt(areaMatch[1], 10) : 0;
 
-      if (price < 10000) continue;
-
       results.push({
-        title: (titleMatch ? titleMatch[1].trim() : 'Apartamento').slice(0, 70),
+        title: (titleMatch ? titleMatch[1].trim() : 'Apartamento en ' + neighborhood).slice(0, 70),
         price,
         area,
         pricePerM2: area ? Math.round(price / area) : 0,
-        similarity: 78,
+        similarity: 75,
         url: link,
         image: imgMatch ? imgMatch[1] : null,
       });
@@ -119,17 +109,30 @@ function extractPropertyData(html: string, url: string) {
   const isInfoCasas = url.includes('infocasas');
   const isML = url.includes('mercadolibre');
 
-  const priceMatch = html.match(/U\$S\s*([\d.]+)/i) || html.match(/USD\s*([\d.]+)/i) || html.match(/([\d.]+)\s*USD/i);
+  const priceMatch = html.match(/U\$S\s*([\d.]+)/i) || html.match(/USD\s*([\d.]+)/i);
   const areaMatch = html.match(/(\d+)\s*m²/i) || html.match(/(\d+)\s*m2/i);
   const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
-  const locationMatch = html.match(/Lezica|Pocitos|Cordón|Centro|Villa Colón|Malvín|Buceo|Parque Rodó|Tres Cruces|Aguada|Barrio Sur|Ciudad Vieja|Palermo|Punta Carretas|Carrasco|Pocitos Nuevo/i);
+
+  // Mejor detección de barrio: buscar en el JSON-LD o cerca de "barrio"
+  let neighborhood = 'Montevideo';
+  const jsonMatch = html.match(/"addressLocality"\s*:\s*"([^"]+)"/i);
+  if (jsonMatch) {
+    neighborhood = jsonMatch[1];
+  } else {
+    const locMatch = html.match(/(?:barrio|zona|ubicación)[^<]{0,40}(Pocitos|Malvín|Cordón|Centro|Villa Colón|Lezica|Buceo|Punta Carretas|Carrasco|Parque Rodó|Pocitos Nuevo)/i);
+    if (locMatch) neighborhood = locMatch[1];
+    else {
+      const any = html.match(/Pocitos|Malvín|Cordón|Centro|Villa Colón|Lezica|Buceo|Punta Carretas|Carrasco|Parque Rodó/);
+      if (any) neighborhood = any[0];
+    }
+  }
+
   const imageMatch = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)
-    || html.match(/<img[^>]+src=["'](https?:\/\/[^"']+\.(?:jpg|jpeg|png|webp)[^"']*)["']/i);
+    || html.match(/<img[^>]+src=["'](https?:\/\/cdn2\.infocasas[^"']+)["']/i);
 
   const price = priceMatch ? parseFloat(priceMatch[1].replace(/\./g, '')) : null;
   const area = areaMatch ? parseInt(areaMatch[1], 10) : null;
   const title = titleMatch ? titleMatch[1].replace(/\s+/g, ' ').trim() : 'Propiedad';
-  const neighborhood = locationMatch ? locationMatch[0] : 'Montevideo';
   const image = imageMatch ? imageMatch[1] : null;
 
   const pricePerM2 = price && area ? Math.round(price / area) : null;
