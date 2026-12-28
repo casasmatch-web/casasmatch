@@ -1,5 +1,4 @@
 import { MapPin, TrendingUp, AlertTriangle, ArrowLeft, ExternalLink, Info } from 'lucide-react';
-import { useEffect, useState } from 'react';
 
 interface Comparable {
   title: string;
@@ -8,7 +7,7 @@ interface Comparable {
   pricePerM2: number;
   similarity?: number;
   url?: string;
-  image?: string;
+  image?: string | null;
 }
 
 interface AnalysisResult {
@@ -26,26 +25,13 @@ interface AnalysisResult {
   comparables?: Comparable[];
 }
 
-export function ResultsPage() {
-  const [result, setResult] = useState<AnalysisResult | null>(null);
+interface Props {
+  data: AnalysisResult;
+  onBack: () => void;
+}
 
-  useEffect(() => {
-    const raw = sessionStorage.getItem('casasmatch-result');
-    if (raw) {
-      try { setResult(JSON.parse(raw)); } catch {}
-    }
-  }, []);
-
-  if (!result) {
-    return (
-      <div className="min-h-screen bg-[#F4F6F8] flex items-center justify-center">
-        <div className="text-center">
-          <p className="text-gray-500 mb-4">No hay análisis para mostrar.</p>
-          <a href="/" className="text-[#0D9488] hover:underline">Volver al inicio</a>
-        </div>
-      </div>
-    );
-  }
+export function ResultsPage({ data, onBack }: Props) {
+  const result = data;
 
   const diff = result.pricePerM2 && result.zoneAvg
     ? Math.round(((result.pricePerM2 - result.zoneAvg) / result.zoneAvg) * 100)
@@ -55,13 +41,12 @@ export function ResultsPage() {
     <div className="min-h-screen bg-[#F4F6F8]">
       <header className="bg-white border-b border-gray-200 px-6 py-3">
         <div className="max-w-5xl mx-auto flex items-center gap-3">
-          <a href="/" className="text-gray-400 hover:text-[#134E4A]"><ArrowLeft className="w-5 h-5" /></a>
+          <button onClick={onBack} className="text-gray-400 hover:text-[#134E4A]"><ArrowLeft className="w-5 h-5" /></button>
           <span className="font-medium text-[#134E4A]">Análisis de propiedad</span>
         </div>
       </header>
 
       <main className="max-w-5xl mx-auto px-4 py-6">
-        {/* Ficha principal */}
         <div className="bg-white rounded-2xl shadow-sm overflow-hidden mb-6">
           <div className="md:flex">
             {result.image && (
@@ -105,7 +90,6 @@ export function ResultsPage() {
           </div>
         </div>
 
-        {/* Estadísticas */}
         <div className="bg-white rounded-2xl shadow-sm p-5 mb-6">
           <h2 className="font-semibold text-[#134E4A] mb-3 flex items-center gap-2"><Info className="w-4 h-4" /> ¿Qué significan estos números?</h2>
           <div className="grid md:grid-cols-3 gap-4 text-sm">
@@ -124,7 +108,6 @@ export function ResultsPage() {
           </div>
         </div>
 
-        {/* Comparables reales */}
         {result.comparables && result.comparables.length > 0 && (
           <div>
             <h2 className="text-lg font-bold text-[#134E4A] mb-3">Propiedades cercanas en {result.neighborhood}</h2>
