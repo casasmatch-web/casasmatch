@@ -25,10 +25,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const html = await response.text();
     const base = extractPropertyData(html, url);
 
-    const comparables = await Promise.race([
-      fetchApifyComparables(base.neighborhood),
-      new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 10000)),
-    ]);
+    const comparables = await fetchDirectComparables(base.neighborhood);
 
     return res.status(200).json({ ...base, comparables });
   } catch (err) {
@@ -37,9 +34,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 }
 
-async function fetchApifyComparables(neighborhood: string) {
-  const token = process.env.APIFY_TOKEN;
-  if (!token || !neighborhood || neighborhood === 'Montevideo') return [];
+async function fetchDirectComparables(neighborhood: string) {
+  if (!neighborhood || neighborhood === 'Montevideo') return [];
 
   const slugMap: Record<string, string> = {
     'Malvín': 'malvin',
@@ -56,49 +52,40 @@ async function fetchApifyComparables(neighborhood: string) {
   const searchUrl = `https://www.infocasas.com.uy/venta/apartamentos/montevideo/${slug}`;
 
   try {
-    const runRes = await fetch(
-      `https://api.apify.com/v2/acts/gio21~infocasas-scraper/runs?token=${token}&waitForFinish=12`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          startUrls: [{ url: searchUrl }],
-          maxItems: 15,
-        }),
-      }
-    );
-
-    if (!runRes.ok) return [];
-
-    const run = await runRes.json();
-    const datasetId = run.data?.defaultDatasetId;
-    if (!datasetId) return [];
-
-    const itemsRes = await fetch(
-      `https://api.apify.com/v2/datasets/${datasetId}/items?token=${token}&limit=15`
-    );
-    if (!itemsRes.ok) return [];
-
-    const items = await itemsRes.json();
-
-    // Filtrar estrictamente por barrio
-    const needle = neighborhood.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    const filtered = (items || []).filter((item: any) => {
-      const text = `${item.title || ''} ${item.url || ''} ${item.location || ''}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-      return text.includes(needle);
+    const res = await fetch(searchUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Accept': 'text/html',
+      },
     });
 
-    return filtered.slice(0, 8).map((item: any) => ({
-      title: item.title || 'Propiedad',
-      price: Number(item.price) || 0,
-      area: Number(item.area || item.m2 || item.surface) || 0,
-      pricePerM2: item.price && (item.area || item.m2)
-        ? Math.round(Number(item.price) / Number(item.area || item.m2))
-        : 0,
-      similarity: 88,
-      url: item.url || item.link,
-      image: item.image || item.imageUrl || (Array.isArray(item.images) ? item.images[0] : null),
-    }));
+    if (!res.ok) return [];
+
+    const html = await res.text();
+
+    // Extraer cards básicas de la página de resultados
+    const cardRegex = /<a[^>]+href=["'](https:\/\/www\.infocasas\.com\.uy\/[^"']+)["'][^>]*>[\s\S]*?<img[^>]+src=["']([^"']+)["'][\s\S]*?<[^>]+class=["'][^"']*title[^"']*["'][^>]*>([^<]+)<[\s\S]*?U\$S\s*([\d.]+)[\s\S]*?(\d+)\s*m/gi;
+
+    const results: any[] = [];
+    let match;
+    while ((match = cardRegex.exec(html)) !== null && results.length < 8) {
+      const [, url, image, title, priceStr, areaStr] = match;
+      const price = parseFloat(priceStr.replace(/\./g, ''));
+      const area = parseInt(areaStr, 10);
+      if (!url || !price) continue;
+
+      results.push({
+        title: title.trim().slice(0, 70),
+        price,
+        area: area || 0,
+        pricePerM2: area ? Math.round(price / area) : 0,
+        similarity: 80,
+        url,
+        image,
+      });
+    }
+
+    return results;
   } catch {
     return [];
   }
