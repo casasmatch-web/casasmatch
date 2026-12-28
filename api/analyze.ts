@@ -77,38 +77,29 @@ async function fetchComparablesFromNextData(neighborhood: string) {
     const next = extractNextData(html);
     if (!next) return [];
 
-    // Buscar el array de listings en pageProps
-    const pageProps = next?.props?.pageProps || {};
-    let listings: any[] = [];
-
-    if (Array.isArray(pageProps.listings)) listings = pageProps.listings;
-    else if (Array.isArray(pageProps.data?.listings)) listings = pageProps.data.listings;
-    else if (Array.isArray(pageProps.searchResults)) listings = pageProps.searchResults;
-    else {
-      // Buscar cualquier array de objetos con price y url
-      const str = JSON.stringify(pageProps);
-      const match = str.match(/"listings"\s*:\s*(\[[\s\S]*?\])/);
-      if (match) {
-        try { listings = JSON.parse(match[1]); } catch {}
-      }
-    }
+    const listings = next?.props?.pageProps?.fetchResult?.searchFast?.data || [];
 
     return listings.slice(0, 10).map((item: any) => {
-      const price = Number(item.price || item.precio || 0);
-      const area = Number(item.area || item.m2 || item.superficie || 0);
-      const img = item.image || item.images?.[0] || item.foto || null;
-      const url = item.url || item.link || (item.id ? `https://www.infocasas.com.uy/${item.slug || 'propiedad'}/${item.id}` : null);
+      const price = Number(item.price_amount_usd || item.price || 0);
+      const area = Number(item.m2 || item.m2Built || item.m2apto || 0);
+      const img = item.img || (Array.isArray(item.images) && item.images[0]) || null;
+      const link = item.link || null;
+      const fullUrl = link
+        ? (link.startsWith('http') ? link : `https://www.infocasas.com.uy${link}`)
+        : null;
 
       return {
-        title: (item.title || item.titulo || 'Apartamento').slice(0, 70),
+        title: (item.title || 'Apartamento').slice(0, 70),
         price,
         area,
         pricePerM2: area && price ? Math.round(price / area) : 0,
-        similarity: 80,
-        url,
+        similarity: 82,
+        url: fullUrl,
         image: img,
+        lat: item.latitude || null,
+        lng: item.longitude || null,
       };
-    }).filter((c) => c.price > 10000 && c.url);
+    }).filter((c: any) => c.price > 10000 && c.url);
   } catch {
     return [];
   }
@@ -119,15 +110,15 @@ function extractPropertyData(html: string, url: string) {
   const isML = url.includes('mercadolibre');
 
   const next = extractNextData(html);
-  const listing = next?.props?.pageProps?.data || next?.props?.pageProps?.listing || {};
+  const listing = next?.props?.pageProps?.fetchResult?.property || next?.props?.pageProps?.data || {};
 
   const priceMatch = html.match(/U\$S\s*([\d.]+)/i) || html.match(/USD\s*([\d.]+)/i);
   const areaMatch = html.match(/(\d+)\s*m²/i) || html.match(/(\d+)\s*m2/i);
   const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
 
   let neighborhood = 'Montevideo';
-  if (listing.neighborhood) neighborhood = listing.neighborhood;
-  else if (listing.barrio) neighborhood = listing.barrio;
+  if (listing.locations?.neighborhood?.name) neighborhood = listing.locations.neighborhood.name;
+  else if (listing.neighborhood) neighborhood = listing.neighborhood;
   else {
     const locMatch = html.match(/(?:barrio|zona)[^<]{0,30}(Pocitos|Malvín|Cordón|Centro|Villa Colón|Lezica|Buceo|Punta Carretas|Carrasco|Parque Rodó)/i);
     if (locMatch) neighborhood = locMatch[1];
@@ -135,12 +126,12 @@ function extractPropertyData(html: string, url: string) {
 
   const imageMatch = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
 
-  const price = listing.price || (priceMatch ? parseFloat(priceMatch[1].replace(/\./g, '')) : null);
-  const area = listing.area || listing.m2 || (areaMatch ? parseInt(areaMatch[1], 10) : null);
+  const price = listing.price_amount_usd || listing.price || (priceMatch ? parseFloat(priceMatch[1].replace(/\./g, '')) : null);
+  const area = listing.m2 || listing.m2Built || (areaMatch ? parseInt(areaMatch[1], 10) : null);
   const title = listing.title || (titleMatch ? titleMatch[1].replace(/\s+/g, ' ').trim() : 'Propiedad');
-  const image = listing.image || imageMatch?.[1] || null;
+  const image = listing.img || imageMatch?.[1] || null;
 
-  const pricePerM2 = price && area ? Math.round(price / area) : null;
+  const pricePerM2 = price && area ? Math.round(Number(price) / Number(area)) : null;
 
   const zoneAverages: Record<string, number> = {
     'Pocitos': 4200, 'Punta Carretas': 4500, 'Cordón': 3900, 'Centro': 3200,
@@ -168,7 +159,14 @@ function extractPropertyData(html: string, url: string) {
   return {
     url,
     title: String(title).slice(0, 80),
-    price, area, pricePerM2, zoneAvg, verdict, score, neighborhood, image,
+    price: price ? Number(price) : null,
+    area: area ? Number(area) : null,
+    pricePerM2,
+    zoneAvg,
+    verdict,
+    score,
+    neighborhood,
+    image,
     source: isInfoCasas ? 'InfoCasas' : isML ? 'Mercado Libre' : 'Otro',
   };
 }
