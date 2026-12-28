@@ -45,8 +45,6 @@ function extractNextData(html: string): any {
 }
 
 async function fetchComparablesFromNextData(neighborhood: string) {
-  if (!neighborhood || neighborhood === 'Montevideo') return [];
-
   const slugMap: Record<string, string> = {
     'Malvín': 'malvin',
     'Villa Colón': 'villa-colon',
@@ -60,7 +58,12 @@ async function fetchComparablesFromNextData(neighborhood: string) {
     'Carrasco': 'carrasco',
   };
 
-  const slug = slugMap[neighborhood] || neighborhood.toLowerCase().replace(/\s+/g, '-').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  // Si no detecta barrio, usar malvin como fallback de prueba
+  let slug = slugMap[neighborhood];
+  if (!slug) {
+    slug = neighborhood.toLowerCase().replace(/\s+/g, '-').normalize('NFD').replace(/[\u0300-\u036f]/g, '') || 'malvin';
+  }
+
   const searchUrl = `https://www.infocasas.com.uy/venta/apartamentos/montevideo/${slug}`;
 
   try {
@@ -80,9 +83,9 @@ async function fetchComparablesFromNextData(neighborhood: string) {
     const listings = next?.props?.pageProps?.fetchResult?.searchFast?.data || [];
 
     return listings.slice(0, 10).map((item: any) => {
-      const price = Number(item.price_amount_usd || item.price || 0);
+      const price = Number(item.price_amount_usd || item.price?.amount || 0);
       const area = Number(item.m2 || item.m2Built || item.m2apto || 0);
-      const img = item.img || (Array.isArray(item.images) && item.images[0]) || null;
+      const img = item.img || (Array.isArray(item.images) && item.images[0]?.url) || null;
       const link = item.link || null;
       const fullUrl = link
         ? (link.startsWith('http') ? link : `https://www.infocasas.com.uy${link}`)
@@ -110,23 +113,24 @@ function extractPropertyData(html: string, url: string) {
   const isML = url.includes('mercadolibre');
 
   const next = extractNextData(html);
-  const listing = next?.props?.pageProps?.fetchResult?.property || next?.props?.pageProps?.data || {};
+  const listing = next?.props?.pageProps?.fetchResult?.property || {};
 
   const priceMatch = html.match(/U\$S\s*([\d.]+)/i) || html.match(/USD\s*([\d.]+)/i);
   const areaMatch = html.match(/(\d+)\s*m²/i) || html.match(/(\d+)\s*m2/i);
   const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
 
   let neighborhood = 'Montevideo';
-  if (listing.locations?.neighborhood?.name) neighborhood = listing.locations.neighborhood.name;
-  else if (listing.neighborhood) neighborhood = listing.neighborhood;
+  const locs = listing.locations;
+  if (locs?.neighborhood?.name) neighborhood = locs.neighborhood.name;
+  else if (locs?.city?.name) neighborhood = locs.city.name;
   else {
-    const locMatch = html.match(/(?:barrio|zona)[^<]{0,30}(Pocitos|Malvín|Cordón|Centro|Villa Colón|Lezica|Buceo|Punta Carretas|Carrasco|Parque Rodó)/i);
+    const locMatch = html.match(/(Pocitos|Malvín|Cordón|Centro|Villa Colón|Lezica|Buceo|Punta Carretas|Carrasco|Parque Rodó)/i);
     if (locMatch) neighborhood = locMatch[1];
   }
 
   const imageMatch = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
 
-  const price = listing.price_amount_usd || listing.price || (priceMatch ? parseFloat(priceMatch[1].replace(/\./g, '')) : null);
+  const price = listing.price_amount_usd || listing.price?.amount || (priceMatch ? parseFloat(priceMatch[1].replace(/\./g, '')) : null);
   const area = listing.m2 || listing.m2Built || (areaMatch ? parseInt(areaMatch[1], 10) : null);
   const title = listing.title || (titleMatch ? titleMatch[1].replace(/\s+/g, ' ').trim() : 'Propiedad');
   const image = listing.img || imageMatch?.[1] || null;
