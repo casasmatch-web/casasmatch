@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { MapPin, AlertTriangle, ArrowLeft, ExternalLink, Info } from 'lucide-react';
 import { PropertyMap } from './PropertyMap.tsx';
 import { cell, differences, radiusCounts, triText, type Classified, type Listing } from '../lib/market.ts';
-import { matchAdvertiser, rememberAdvertiser, agenciesInZone } from '../lib/directory.ts';
+import { matchAdvertiser } from '../lib/directory.ts';
 import type { SearchState } from '../lib/runSearch.ts';
 
 interface Props {
@@ -26,32 +26,6 @@ export function ResultsPage({ data, onBack }: Props) {
   const [radius, setRadius] = useState<1 | 2 | 3>(1);
   const subject = data.subject;
   const advertiser = matchAdvertiser(subject.advertiserName);
-  const zone = agenciesInZone(subject.department, subject.neighborhood);
-  const publishers = useMemo(() => {
-    const map = new Map<string, { name: string; profile: string | null; count: number; urls: string[]; portals: string[] }>();
-    for (const item of data.items) {
-      const name = item.advertiserName?.trim();
-      if (!name) continue;
-      const key = name.toLocaleLowerCase('es');
-      const current = map.get(key) || { name, profile: item.advertiserProfile || null, count: 0, urls: [], portals: [] };
-      current.count += 1;
-      if (!current.profile && item.advertiserProfile) current.profile = item.advertiserProfile;
-      if (current.urls.length < 3) current.urls.push(item.url);
-      if (!current.portals.includes(item.source)) current.portals.push(item.source);
-      for (const extra of item.alsoOn || []) {
-        if (!current.portals.includes(extra.source)) current.portals.push(extra.source);
-      }
-      map.set(key, current);
-    }
-    return [...map.values()].sort((a, b) => b.count - a.count);
-  }, [data.items]);
-  useEffect(() => {
-    rememberAdvertiser(subject.advertiserName, subject.advertiserProfile || subject.url);
-    for (const item of publishers) {
-      const match = matchAdvertiser(item.name);
-      if (match.pending) rememberAdvertiser(item.name, item.profile || subject.url);
-    }
-  }, [subject.advertiserName, subject.advertiserProfile, subject.url, publishers]);
   const counts = useMemo(() => ({
     1: data.items.filter((item) => item.group === 1).length,
     2: data.items.filter((item) => item.group === 2).length,
@@ -221,66 +195,6 @@ export function ResultsPage({ data, onBack }: Props) {
               {data.limitations.map((line) => <li key={line}>{line}</li>)}
             </ul>
           </details>
-        </div>
-
-        <div className="bg-white rounded-2xl shadow-sm p-5 mb-6">
-          <h2 className="font-semibold text-[#134E4A] mb-1">Inmobiliarias que operan en esta zona</h2>
-          <p className="text-sm text-gray-500 mb-3">
-            {subject.neighborhood || 'Sin barrio publicado'}{subject.department ? `, ${subject.department}` : ''}. Sale del directorio verificado y de los anunciantes de los avisos ya leídos. No cambia la mediana.
-          </p>
-          {zone.note && <p className="text-sm text-amber-800 bg-amber-50 rounded-xl px-3 py-2 mb-3">{zone.note}</p>}
-          {zone.here.length > 0 && (
-            <div className="space-y-3 mb-4">
-              {zone.here.map(({ agency, why }) => (
-                <article key={agency.id} className="border border-gray-100 rounded-xl p-3 text-sm">
-                  <div className="font-medium text-[#134E4A]">{agency.name}</div>
-                  <div className="text-gray-500">
-                    {why === 'oficina' ? 'Oficina publicada' : 'La declara; la oficina publicada está en otro lado'}
-                    {agency.officeCity ? ` · ${agency.officeCity}` : ''}{agency.officeDepartment ? `, ${agency.officeDepartment}` : ''}
-                  </div>
-                  {agency.address && <div className="text-gray-600">{agency.address}</div>}
-                  <div className="text-gray-600">
-                    {agency.phone || 'Teléfono no publicado'}{agency.website ? '' : ' · sin sitio'}
-                    {agency.propertyTypes.length > 0 ? ` · ${agency.propertyTypes.slice(0, 4).join(', ')}` : ''}
-                  </div>
-                  <div className="text-gray-400">Reputación: {agency.reputation.note} Revisado {agency.checkedOn}.</div>
-                  <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
-                    {agency.website && <a className="text-[#0D9488]" href={agency.website} target="_blank" rel="noreferrer">Sitio</a>}
-                    {agency.infocasasProfile && <a className="text-[#0D9488]" href={agency.infocasasProfile} target="_blank" rel="noreferrer">InfoCasas</a>}
-                    {agency.infocasasListings && <a className="text-[#0D9488]" href={agency.infocasasListings} target="_blank" rel="noreferrer">Avisos</a>}
-                    {publishers.filter((item) => matchAdvertiser(item.name).agency?.id === agency.id).map((item) => (
-                      <span key={item.name}>En lo leído: {item.count} avisos, en {item.portals.join(', ')}. No es el stock completo.</span>
-                    ))}
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-          {zone.sameDepartment.length > 0 && (
-            <p className="text-sm text-gray-500 mb-3">
-              Tienen oficina en {subject.department}, no en esta localidad: {zone.sameDepartment.map((item) => item.agency.name).join(', ')}.
-            </p>
-          )}
-          <h3 className="text-sm font-medium text-[#134E4A] mb-2">Empresas que publicaron los avisos leídos</h3>
-          {publishers.length === 0 ? (
-            <p className="text-sm text-gray-500">En lo leído hasta ahora no vino el nombre del anunciante. Eso no significa que no haya inmobiliarias.</p>
-          ) : (
-            <ul className="text-sm text-gray-600 space-y-1">
-              {publishers.slice(0, 12).map((item) => {
-                const match = matchAdvertiser(item.name);
-                const state = match.agency?.status === 'verificada' ? `verificada el ${match.agency.checkedOn}` : match.agency || match.index ? 'en el directorio, sin esta localidad' : 'pendiente de verificar';
-                return (
-                  <li key={item.name}>
-                    {item.name} · {item.count} {item.count === 1 ? 'aviso' : 'avisos'} en {item.portals.join(', ')} · {state}
-                    {item.profile && <> · <a className="text-[#0D9488]" href={item.profile} target="_blank" rel="noreferrer">perfil</a></>}
-                    {item.urls.slice(0, 1).map((url) => <a key={url} className="text-[#0D9488] ml-2" href={url} target="_blank" rel="noreferrer">un aviso</a>)}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {publishers.length > 12 && <p className="text-xs text-gray-400 mt-2">Se muestran 12 de {publishers.length}. El resto queda en esta búsqueda, no se descarta.</p>}
-          <p className="text-xs text-gray-400 mt-3">Un nombre nuevo no se marca como verificado. El sitio de cada empresa no se recorre en la búsqueda.</p>
         </div>
 
         <div className="flex flex-wrap gap-2 mb-3">
