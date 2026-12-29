@@ -5,6 +5,8 @@ import { isIP } from "node:net";
 const ALLOWED = new Set([
   "www.infocasas.com.uy",
   "infocasas.com.uy",
+  "www.casasymas.com.uy",
+  "casasymas.com.uy",
   "www.gallito.com.uy",
   "gallito.com.uy",
   "www.casasweb.com",
@@ -53,7 +55,7 @@ function parseHttps(raw: string): URL {
   if (url.protocol !== "https:") throw new Error("Solo se aceptan links HTTPS.");
   if (url.username || url.password) throw new Error("La URL no puede incluir credenciales.");
   if (!ALLOWED.has(url.hostname.toLowerCase())) {
-    throw new Error("Por ahora se pueden analizar publicaciones de InfoCasas, Gallito y Casasweb.");
+    throw new Error("Ese sitio no tiene adaptador. Se pueden leer publicaciones de InfoCasas, Casas y Más, Gallito y Casasweb. Mercado Libre pide verificación y no se consulta. Un sitio propio de una inmobiliaria queda pendiente: no se recorre sin un adaptador, para no saltarse sus controles.");
   }
   return url;
 }
@@ -62,7 +64,7 @@ function assertListing(raw: string): URL {
   const url = parseHttps(raw);
   const path = url.pathname;
   const host = url.hostname.toLowerCase();
-  if (host.endsWith("infocasas.com.uy") && !/\/\d+$/.test(path.replace(/\/$/, ""))) {
+  if ((host.endsWith("infocasas.com.uy") || host.endsWith("casasymas.com.uy")) && !/\/\d+$/.test(path.replace(/\/$/, ""))) {
     throw new Error("Pegá el link de una publicación, no de un listado.");
   }
   if (host.endsWith("gallito.com.uy") && !/inmuebles-\d+/.test(path)) {
@@ -371,6 +373,50 @@ function score(subject: Subject, rows: Record<string, unknown>[]) {
   return { kept: kept.slice(0, 10), discarded };
 }
 
+function manualSubject(body: RequestBody) {
+  const department = cleanSlug(body.department);
+  const neighborhood = body.neighborhood ? cleanSlug(body.neighborhood) : null;
+  const kind = body.kind === "casas" ? "casas" : body.kind === "apartamentos" ? "apartamentos" : null;
+  const price = num(body.price);
+  const area = num(body.area);
+  const bedrooms = body.bedrooms == null ? null : num(body.bedrooms);
+  if (!department || !kind || !price || price < 8000 || !area || area < 15) {
+    throw new Error("Para cargar a mano hacen falta departamento, tipo, precio en dólares y superficie.");
+  }
+  const listing = blankMarket({
+    id: "manual",
+    source: "Carga manual",
+    url: "https://www.infocasas.com.uy/",
+    title: `${kind === "casas" ? "Casa" : "Apartamento"} en ${neighborhood || department}`,
+    price,
+    area,
+    bedrooms,
+    neighborhood: neighborhood ? neighborhood.replace(/-/g, " ") : null,
+    department: department.replace(/-/g, " "),
+    propertyType: kind === "casas" ? "Casa" : "Apartamento",
+    operation: "Venta",
+    detailOpened: true,
+  });
+  return {
+    subject: listing,
+    plan: {
+      kind,
+      department,
+      neighborhood,
+      adjacent: neighborhood ? NEAR[neighborhood] || [] : [],
+      primaryMaxPages: 20,
+      gallitoMaxPages: 6,
+      detailCap: 12,
+      rent: false,
+    },
+    limitations: [
+      "Los datos de la propiedad los cargó quien consulta. No salen de una ficha.",
+      "Mercado Libre pide verificación de cuenta y no se consulta.",
+      "Los sitios propios de cada inmobiliaria no se recorren.",
+    ],
+  };
+}
+
 function median(values: number[]): number | null {
   if (!values.length) return null;
   const sorted = [...values].sort((a, b) => a - b);
@@ -435,10 +481,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
   const body = (typeof req.body === "string" ? safeJson(req.body) : req.body) || {};
   try {
-    if (body.action === "infocasas") return res.status(200).json(await collectInfoCasas(body));
+    if (body.action === "infocasas" || body.action === "casasymas") return res.status(200).json(await collectInfoCasas(body));
     if (body.action === "gallito") return res.status(200).json(await collectGallito(body));
     if (body.action === "casasweb") return res.status(200).json(await collectCasasweb(body));
     if (body.action === "details") return res.status(200).json(await collectDetails(body));
+    if (body.action === "manual") return res.status(200).json(manualSubject(body));
     const url = typeof body.url === "string" ? body.url.trim() : "";
     if (!url || url.length > 500) return res.status(400).json({ error: "URL requerida" });
     return res.status(200).json(await collectSubject(url));
@@ -456,6 +503,9 @@ type RequestBody = {
   neighborhood?: string;
   page?: number;
   urls?: unknown;
+  price?: number;
+  area?: number;
+  bedrooms?: number;
 };
 
 function safeJson(raw: string): RequestBody | null {
@@ -964,17 +1014,26 @@ function searchTarget(body: RequestBody, portal: "infocasas" | "gallito" | "casa
 
 async function collectInfoCasas(body: RequestBody) {
   const target = searchTarget(body, "infocasas");
+  const casasYMas = body.action === "casasymas";
+  const origin = casasYMas ? "https://www.casasymas.com.uy" : "https://www.infocasas.com.uy";
+  const source = casasYMas ? "Casas y Más" : "InfoCasas";
   if (!target.department || !Number.isInteger(target.page) || target.page < 1 || target.page > 20) {
     return { ok: false, listings: [], error: "Búsqueda inválida.", page: target.page };
   }
   const root = target.neighborhood
-    ? `https://www.infocasas.com.uy/venta/${target.kind}/${target.department}/${target.neighborhood}`
-    : `https://www.infocasas.com.uy/venta/${target.kind}/${target.department}`;
+    ? `${origin}/venta/${target.kind}/${target.department}/${target.neighborhood}`
+    : `${origin}/venta/${target.kind}/${target.department}`;
   try {
     const html = await follow(parseHttps(pageUrl(root, target.page)));
     const props = pagePropsOf(html);
     const bundle = props ? searchRows(props) : { rows: [], hasMore: false, total: null, lastPage: null };
-    const listings = bundle.rows.map((row) => infoMarket(row));
+    const listings = bundle.rows.map((row) => {
+      const item = infoMarket(row);
+      const link = str(row.link) || "";
+      if (link.startsWith("/")) item.url = `${origin}${link}`;
+      item.source = source;
+      return item;
+    });
     const asked = (target.neighborhood || "").replace(/-/g, " ");
     const names = listings.map((item) => item.neighborhood).filter((name): name is string => Boolean(name));
     const hits = names.filter((name) => fold(name).includes(asked) || asked.includes(fold(name))).length;
@@ -1110,6 +1169,10 @@ async function collectSubject(url: string) {
     const props = pagePropsOf(html);
     const raw = props ? listingFrom(props) : null;
     listing = raw ? infoMarket(raw, url) : null;
+    if (listing && host.includes("casasymas")) {
+      listing.source = "Casas y Más";
+      listing.url = url;
+    }
   }
   if (!listing) throw new Error("No se pudieron leer los datos de la publicación.");
   const neighborhood = slugify(listing.neighborhood || "");
@@ -1130,8 +1193,10 @@ async function collectSubject(url: string) {
     limitations: [
       "Mercado Libre pide verificación de cuenta y no se consulta.",
       "InfoCasas se recorre por páginas. El tope es 20 páginas del barrio (unos 420 avisos) para no dejar colgada la búsqueda.",
+      "Casas y Más se lee hasta 2 páginas. Puede repetir avisos de InfoCasas. Si coinciden dirección, precio y superficie, se juntan.",
       "Gallito se pagina con ?pag=, hasta 6 páginas. De ese listado se abren hasta 12 fichas, primero las de precio más cercano.",
       "Casasweb no tiene una segunda página distinta. Se abre una sola lista y hasta 12 fichas.",
+      "Los sitios propios de cada inmobiliaria no se recorren. No hay un adaptador por empresa y varios no permiten extracción. Quedan como fuente pendiente.",
       "Un barrio limítrofe grande entra solo con las páginas indicadas en el plan. No se lee un mercado entero de miles de avisos.",
       "Si una característica no está en la ficha, queda como no informada. No se completa con un no.",
     ],

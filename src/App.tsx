@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Header, type ActiveView } from './components/Header.tsx';
 import { HeroAnalyzer } from './components/HeroAnalyzer.tsx';
 import { ResultsPage } from './components/ResultsPage.tsx';
 import { DirectoryPage } from './components/DirectoryPage.tsx';
-import { runSearch, type SearchState } from './lib/runSearch.ts';
+import { runSearch, runManual, type SearchState } from './lib/runSearch.ts';
+import { departments } from './data/agencies.ts';
 import { Link2, Home, CheckCircle, ChevronDown } from 'lucide-react';
 
 export default function App() {
@@ -12,6 +13,8 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<SearchState | null>(null);
   const [openFaq, setOpenFaq] = useState<number | null>(null);
+  const [manualOpen, setManualOpen] = useState(false);
+  const [manual, setManual] = useState({ kind: 'casas', department: 'montevideo', neighborhood: '', price: '', area: '', bedrooms: '' });
 
   const handleAnalyze = async (url: string) => {
     setAnalyzing(true);
@@ -32,9 +35,34 @@ export default function App() {
     }
   };
 
+  const handleManual = async (event: FormEvent) => {
+    event.preventDefault();
+    setAnalyzing(true);
+    setError(null);
+    setResult(null);
+    try {
+      await runManual({
+        kind: manual.kind === 'apartamentos' ? 'apartamentos' : 'casas',
+        department: manual.department,
+        neighborhood: manual.neighborhood.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+        price: Number(manual.price),
+        area: Number(manual.area),
+        bedrooms: manual.bedrooms === '' ? null : Number(manual.bedrooms),
+      }, (state) => {
+        setResult(state);
+        setActiveView('resultado');
+        window.scrollTo({ top: 0 });
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo usar la carga manual');
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
   const faqs = [
     { q: '¿CasasMatch es un servicio gratuito?', a: 'Sí. El análisis de un link es gratuito y no requiere registro.' },
-    { q: '¿Con qué sitios funciona?', a: 'Publicaciones de venta de InfoCasas, Gallito y Casasweb. Mercado Libre pide verificación y todavía no se puede leer.' },
+    { q: '¿Con qué sitios funciona?', a: 'Publicaciones de venta de InfoCasas, Casas y Más, Gallito y Casasweb. Si el link no se puede leer, se pueden cargar departamento, precio y metros a mano. Mercado Libre pide verificación y no se consulta. El sitio de cada inmobiliaria no se recorre solo.' },
     { q: '¿Qué datos guardan de mí?', a: 'No hay registro. No guardamos una cuenta ni el link que pegás.' },
     { q: '¿El análisis es una tasación oficial?', a: 'No. Si hay al menos 3 avisos comparables, mostramos una mediana. Si no alcanza la muestra, no inventamos un precio.' },
     { q: '¿Por qué hay avisos que no entran en el precio?', a: 'Primero se leen las páginas del barrio. Después se separan en muy similares, útiles y referencias. Solo los muy similares arman la mediana. El resto se puede ver, pero no cambia el número.' },
@@ -81,9 +109,35 @@ export default function App() {
 
       {error && (
         <div className="max-w-3xl mx-auto px-6 mt-4">
-          <div className="bg-red-50 text-red-700 p-4 rounded-xl text-sm">{error}</div>
+          <div className="bg-red-50 text-red-700 p-4 rounded-xl text-sm">{error} No se inventan los datos que faltan.</div>
         </div>
       )}
+
+      <div className="max-w-xl mx-auto px-6 pb-8">
+        <button type="button" onClick={() => setManualOpen((open) => !open)} className="text-sm text-[#0D9488]">
+          {manualOpen ? 'Cerrar carga manual' : 'Si el link no se puede leer, cargar los datos a mano'}
+        </button>
+        {manualOpen && (
+          <form onSubmit={handleManual} className="mt-3 grid gap-2 text-sm">
+            <div className="grid grid-cols-2 gap-2">
+              <select value={manual.kind} onChange={(event) => setManual({ ...manual, kind: event.target.value })} className="h-11 border border-gray-200 rounded-xl px-3">
+                <option value="casas">Casa</option>
+                <option value="apartamentos">Apartamento</option>
+              </select>
+              <select value={manual.department} onChange={(event) => setManual({ ...manual, department: event.target.value })} className="h-11 border border-gray-200 rounded-xl px-3">
+                {departments.map((item) => <option key={item.name} value={item.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, '-')}>{item.name}</option>)}
+              </select>
+            </div>
+            <input value={manual.neighborhood} onChange={(event) => setManual({ ...manual, neighborhood: event.target.value })} placeholder="Barrio o ciudad, si la sabés" className="h-11 border border-gray-200 rounded-xl px-3" />
+            <div className="grid grid-cols-3 gap-2">
+              <input required inputMode="numeric" value={manual.price} onChange={(event) => setManual({ ...manual, price: event.target.value })} placeholder="Precio USD" className="h-11 border border-gray-200 rounded-xl px-3" />
+              <input required inputMode="numeric" value={manual.area} onChange={(event) => setManual({ ...manual, area: event.target.value })} placeholder="m²" className="h-11 border border-gray-200 rounded-xl px-3" />
+              <input inputMode="numeric" value={manual.bedrooms} onChange={(event) => setManual({ ...manual, bedrooms: event.target.value })} placeholder="Dorm." className="h-11 border border-gray-200 rounded-xl px-3" />
+            </div>
+            <button disabled={analyzing} className="h-11 bg-[#134E4A] text-white rounded-xl disabled:opacity-60">Buscar comparables con estos datos</button>
+          </form>
+        )}
+      </div>
 
       <section id="como-funciona" className="bg-[#FAFBFC] py-16">
         <div className="max-w-5xl mx-auto px-6">

@@ -68,6 +68,21 @@ function emit(subject: Listing, listings: Listing[], coverage: Coverage[], progr
 
 export async function runSearch(url: string, onUpdate: (state: SearchState) => void) {
   const start = await post({ url });
+  await continueSearch(start, onUpdate);
+}
+
+export async function runManual(
+  input: { kind: "casas" | "apartamentos"; department: string; neighborhood: string; price: number; area: number; bedrooms: number | null },
+  onUpdate: (state: SearchState) => void,
+) {
+  const start = await post({ action: "manual", ...input, neighborhood: input.neighborhood || undefined });
+  await continueSearch(start, onUpdate);
+}
+
+async function continueSearch(
+  start: PageResult & { subject?: Listing; plan?: Plan; limitations?: string[]; error?: string },
+  onUpdate: (state: SearchState) => void,
+) {
   if (!start.subject || !start.plan) throw new Error("No se pudo leer la publicación");
   const subject = start.subject;
   const plan = start.plan;
@@ -128,6 +143,48 @@ export async function runSearch(url: string, onUpdate: (state: SearchState) => v
   }
   if (primary.pagesAnnounced && primary.pagesConsulted < primary.pagesAnnounced && !primary.pending) {
     primary.pending = `Quedaron sin consultar las páginas ${primary.pagesConsulted + 1} a ${primary.pagesAnnounced}. El tope de esta búsqueda es ${plan.primaryMaxPages} páginas.`;
+  }
+
+  const mas: Coverage = {
+    portal: "Casas y Más",
+    location: place,
+    announced: null,
+    pagesConsulted: 0,
+    pagesAnnounced: null,
+    found: 0,
+    opened: 0,
+    errors: [],
+    pending: null,
+  };
+  coverage.push(mas);
+  for (let page = 1; page <= 2; page += 1) {
+    push(`Casas y Más · ${place} · página ${page}`);
+    try {
+      const data = await post({ action: "casasymas", kind: plan.kind, department: plan.department, neighborhood: plan.neighborhood, page });
+      if (!data.ok) {
+        mas.errors.push(data.error || `Falló la página ${page}`);
+        mas.pending = "No se siguió leyendo Casas y Más.";
+        break;
+      }
+      if (data.rejected) {
+        mas.errors.push(data.note || "El listado no correspondía al barrio.");
+        break;
+      }
+      mas.pagesConsulted += 1;
+      if (data.total) mas.announced = data.total;
+      if (data.lastPage) mas.pagesAnnounced = data.lastPage;
+      upsert(listings, data.listings || []);
+      mas.found += (data.listings || []).length;
+      mas.opened = mas.found;
+      if (!(data.listings || []).length || (data.lastPage && page >= data.lastPage)) break;
+    } catch (err) {
+      mas.errors.push(err instanceof Error ? err.message : "Falló Casas y Más");
+      mas.pending = "No se siguió leyendo Casas y Más.";
+      break;
+    }
+  }
+  if (mas.pagesAnnounced && mas.pagesConsulted < mas.pagesAnnounced && !mas.pending) {
+    mas.pending = `Quedaron páginas sin consultar. El tope de Casas y Más es 2, para no duplicar en exceso lo que ya se lee en InfoCasas.`;
   }
 
   for (const hood of plan.adjacent) {

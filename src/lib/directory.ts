@@ -69,6 +69,73 @@ export function readPending(): PendingAdvertiser[] {
   }
 }
 
+function samePlace(a: string, b: string): boolean {
+  const x = fold(a);
+  const y = fold(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  if (x.length >= 8 && (y.includes(x) || x.includes(y))) return true;
+  if (y.length >= 8 && x.includes(y)) return true;
+  return false;
+}
+
+export type ZoneHit = { agency: Agency; why: "oficina" | "declarada" };
+
+export function agenciesInZone(department: string | null | undefined, locality: string | null | undefined): {
+  here: ZoneHit[];
+  sameDepartment: ZoneHit[];
+  note: string | null;
+} {
+  const deptName = (department || "").trim();
+  const place = (locality || "").trim();
+  if (!deptName) {
+    return { here: [], sameDepartment: [], note: "La ficha no trae departamento. No se puede elegir inmobiliarias de una zona." };
+  }
+  const dept = departments.find((item) => fold(item.name) === fold(deptName));
+  const verified = agencies.filter((item) => item.status === "verificada" && item.officeDepartment && fold(item.officeDepartment) === fold(deptName));
+  const declaredElsewhere = agencies.filter((item) => item.status === "verificada" && (!item.officeDepartment || fold(item.officeDepartment) !== fold(deptName)));
+  const knownCity = Boolean(place && dept?.cities.some((city) => samePlace(city, place)) && fold(place) !== fold(deptName));
+  const departmentGrain = !place || fold(place) === fold(deptName);
+
+  const covers = (item: Agency) => {
+    const fields = [item.officeCity, ...item.declaredPlaces, ...item.branches.map((branch) => branch.place || "")].filter((value): value is string => Boolean(value));
+    return fields.some((value) => samePlace(value, place));
+  };
+
+  if (departmentGrain) {
+    const here: ZoneHit[] = verified.map((agency) => ({ agency, why: "oficina" as const }));
+    for (const agency of declaredElsewhere) {
+      const fields = [agency.officeCity, ...agency.declaredPlaces, ...agency.branches.map((branch) => branch.place || "")].filter((value): value is string => Boolean(value));
+      const says = fields.some((value) => samePlace(value, deptName) || Boolean(dept?.cities.some((city) => samePlace(value, city))));
+      if (says) here.push({ agency, why: "declarada" });
+    }
+    return {
+      here,
+      sameDepartment: [],
+      note: here.length ? null : `No se encontraron inmobiliarias verificadas en ${deptName} en las fuentes consultadas. Esto no significa que no existan. El directorio todavía no tiene cobertura confirmada.`,
+    };
+  }
+
+  const here: ZoneHit[] = [];
+  const sameDepartment: ZoneHit[] = [];
+  for (const agency of verified) {
+    const officeHere = Boolean(agency.officeCity && samePlace(agency.officeCity, place));
+    const inCapital = Boolean(!knownCity && agency.officeCity && samePlace(agency.officeCity, deptName));
+    const says = covers(agency);
+    if (officeHere || inCapital) here.push({ agency, why: "oficina" });
+    else if (says) here.push({ agency, why: "declarada" });
+    else sameDepartment.push({ agency, why: "oficina" });
+  }
+  for (const agency of declaredElsewhere) {
+    if (covers(agency)) here.push({ agency, why: "declarada" });
+  }
+  return {
+    here,
+    sameDepartment,
+    note: here.length ? null : `No se encontraron inmobiliarias verificadas en ${place} en las fuentes consultadas. Esto no significa que no existan. El directorio todavía no tiene cobertura confirmada.`,
+  };
+}
+
 export function rememberAdvertiser(name: string | null | undefined, url: string) {
   if (!name || !matchAdvertiser(name).pending) return;
   const current = readPending().filter((item) => fold(item.name) !== fold(name));

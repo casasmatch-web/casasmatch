@@ -63,7 +63,7 @@ export function DirectoryPage() {
         <h1 className="text-3xl font-bold text-[#134E4A]">Directorio de inmobiliarias</h1>
         <p className="mt-3 text-gray-600 max-w-3xl">
           Sirve para reconocer al anunciante y ver qué zona declara cubrir. No filtra las propiedades y no cambia la estimación.
-          El 28 de diciembre de 2026 la página pública de InfoCasas traía {summary.indexSize} fichas, y al releerla seguían siendo las mismas. No es el padrón completo: Varen Group tiene avisos ahí y no estaba en esa lista. De esas fichas, solo se asignó departamento cuando la dirección nombra la localidad. Una calle llamada Artigas, Rivera o Florida no alcanza.
+          El análisis de una propiedad muestra las inmobiliarias verificadas de esa localidad sin entrar acá. Un nombre nuevo visto en un aviso queda pendiente: no se da por verificado.
         </p>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-6">
           <div className="bg-white rounded-2xl p-4"><div className="text-2xl font-bold text-[#134E4A]">{summary.verified.length}</div><div className="text-xs text-gray-500">Verificadas</div></div>
@@ -71,7 +71,7 @@ export function DirectoryPage() {
           <div className="bg-white rounded-2xl p-4"><div className="text-2xl font-bold text-[#134E4A]">{withOffice} / 19</div><div className="text-xs text-gray-500">Departamentos con oficina verificada</div></div>
           <div className="bg-white rounded-2xl p-4"><div className="text-2xl font-bold text-[#134E4A]">0</div><div className="text-xs text-gray-500">Calificaciones de Google</div></div>
         </div>
-        <p className="mt-4 text-sm text-gray-500">Paso de los Toros figura en Tacuarembó, no en Durazno. Reputación: sin API de Google, todo queda pendiente.</p>
+        <p className="mt-4 text-sm text-gray-500">El índice de InfoCasas tiene {summary.indexSize} fichas y no es el padrón completo. Una calle llamada Artigas, Rivera o Florida no se toma como departamento. Paso de los Toros figura en Tacuarembó, no en Durazno. Reputación: sin API de Google, todo queda pendiente.</p>
 
         <div className="flex flex-wrap gap-2 mt-6">
           {([["mapa", "Cobertura"], ["verificadas", "Verificadas"], ["pendientes", "Pendientes"], ["otras", "No fusionadas"]] as const).map(([id, label]) => (
