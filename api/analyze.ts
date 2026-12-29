@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { isCoastDepartment, refinePlace, streetOf } from "../src/data/coast.ts";
+import { isCoastDepartment, refinePlace, streetOf } from "./coast";
 
 const ALLOWED = new Set([
   "www.infocasas.com.uy",
