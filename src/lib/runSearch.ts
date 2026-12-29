@@ -30,6 +30,7 @@ type PageResult = {
   error?: string;
   note?: string | null;
   rejected?: boolean;
+  departmentFallback?: boolean;
   total?: number | null;
   lastPage?: number | null;
   hasNext?: boolean;
@@ -200,6 +201,7 @@ async function continueSearch(
       primary.pending = `No se consultaron las páginas desde la ${page}.`;
       break;
     }
+    if (data.departmentFallback && data.note && !limitations.includes(data.note)) limitations.push(data.note);
     if (data.rejected) {
       const alternative = page === 1 ? await localityFromTitle(subject, plan) : null;
       if (!alternative) {
@@ -250,6 +252,7 @@ async function continueSearch(
         mas.pending = "No se siguió leyendo Casas y Más.";
         break;
       }
+      if (data.departmentFallback && data.note && !limitations.includes(data.note)) limitations.push(data.note);
       if (data.rejected) {
         mas.errors.push(data.note || "El listado no correspondía al barrio.");
         break;
@@ -335,6 +338,7 @@ async function continueSearch(
           gallito.pending = `No se consultaron las páginas desde la ${page}.`;
           break;
         }
+        if (data.departmentFallback && data.note && !limitations.includes(data.note)) limitations.push(data.note);
         gallito.pagesConsulted += 1;
         upsert(listings, data.listings || []);
         gallito.found += (data.listings || []).length;
@@ -368,6 +372,7 @@ async function continueSearch(
       const data = await post({ action: "casasweb", kind: plan.kind, department: plan.department, neighborhood: plan.neighborhood });
       if (!data.ok) casas.errors.push(data.error || "No se pudo leer Casasweb");
       else {
+        if (data.departmentFallback && data.note && !limitations.includes(data.note)) limitations.push(data.note);
         casas.pagesConsulted = 1;
         casas.announced = data.announced ?? (data.listings || []).length;
         upsert(listings, data.listings || []);

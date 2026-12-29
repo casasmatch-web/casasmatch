@@ -47,6 +47,7 @@ export type Listing = {
   possibleDuplicate?: boolean;
   seenAt?: string | null;
   reviewMatch?: boolean;
+  listedAsDepartment?: boolean;
 };
 
 export type Coverage = {
@@ -97,6 +98,12 @@ function samePlace(a: string | null, b: string | null): boolean {
   const x = fold(a);
   const y = fold(b);
   return x === y || x.includes(y) || y.includes(x);
+}
+
+function inDepartmentList(subject: Listing, item: Listing): boolean {
+  if (!item.listedAsDepartment || !subject.department) return false;
+  if (!item.neighborhood) return true;
+  return samePlace(item.neighborhood, subject.department);
 }
 
 function addressKey(address: string | null): string | null {
@@ -225,7 +232,9 @@ export function classify(subject: Listing, listings: Listing[]): Classified[] {
     const bedsClose = subject.bedrooms == null || item.bedrooms == null || Math.abs(item.bedrooms - subject.bedrooms) <= 1;
     const areaRatio = subject.area && item.area ? item.area / subject.area : null;
     const priceRatio = subject.price ? item.price / subject.price : null;
-    const sameHood = samePlace(subject.neighborhood, item.neighborhood);
+    const dept = inDepartmentList(subject, item) && !samePlace(subject.neighborhood, item.neighborhood);
+    const where = dept ? `El portal la publica en ${item.neighborhood || subject.department}, porque ${subject.neighborhood} no tiene página propia. ` : "";
+    const sameHood = samePlace(subject.neighborhood, item.neighborhood) || dept;
     const near = sameHood || (distanceKm != null && distanceKm <= 1);
     const within3 = sameHood || (distanceKm != null && distanceKm <= 3);
     const dispositionClash = subject.disposition && item.disposition && subject.disposition !== item.disposition;
@@ -241,7 +250,7 @@ export function classify(subject: Listing, listings: Listing[]): Classified[] {
       near &&
       (distanceKm == null || distanceKm <= 3);
     if (very) {
-      return { ...item, group: 1 as const, distanceKm, reason: "Mismo tipo, zona inmediata, metros semejantes y precio dentro de ±25%." };
+      return { ...item, group: 1 as const, distanceKm, reason: dept ? `${where}Mismo tipo, metros semejantes y precio dentro de ±25%.` : "Mismo tipo, zona inmediata, metros semejantes y precio dentro de ±25%." };
     }
     const useful =
       bedsClose &&
@@ -264,12 +273,14 @@ export function classify(subject: Listing, listings: Listing[]): Classified[] {
         ...item,
         group: 2 as const,
         distanceKm,
-        reason: bits.length ? `Útil para ver el mercado, con diferencias: ${bits.join(", ")}.` : "Zona cercana y diferencias moderadas.",
+        reason: dept
+          ? `${where}${bits.length ? `Diferencias: ${bits.join(", ")}.` : "Diferencias moderadas."}`
+          : bits.length ? `Útil para ver el mercado, con diferencias: ${bits.join(", ")}.` : "Zona cercana y diferencias moderadas.",
       };
     }
     const reference = sameHood || (distanceKm != null && distanceKm <= 5);
     if (reference) {
-      return { ...item, group: 3 as const, distanceKm, reason: item.area ? "Misma zona, pero el precio o los metros se alejan demasiado para valuar." : "Hay precio, pero la ficha no trae metros. Sirve como referencia, no para valuar." };
+      return { ...item, group: 3 as const, distanceKm, reason: dept ? `${where}${item.area ? "El precio o los metros se alejan para valuar." : "La ficha no trae metros. Sirve como referencia, no para valuar."}` : item.area ? "Misma zona, pero el precio o los metros se alejan demasiado para valuar." : "Hay precio, pero la ficha no trae metros. Sirve como referencia, no para valuar." };
     }
     return { ...item, group: 4 as const, distanceKm, reason: item.neighborhood && !sameHood ? "Es de otro barrio y no quedó dentro de 5 km." : "No alcanza la zona ni los datos para compararla." };
   });

@@ -137,15 +137,19 @@ async function readHtml(url: URL): Promise<{ html: string | null; location: stri
   return { html: new TextDecoder().decode(merged), location: null };
 }
 
-async function follow(start: URL): Promise<string> {
+async function followTo(start: URL): Promise<{ html: string; url: URL }> {
   let current = start;
   for (let hop = 0; hop < 4; hop += 1) {
     const result = await readHtml(current);
-    if (result.html != null) return result.html;
+    if (result.html != null) return { html: result.html, url: current };
     if (!result.location) throw new Error("Redirección inválida.");
     current = parseHttps(new URL(result.location, current).toString());
   }
   throw new Error("Demasiadas redirecciones.");
+}
+
+async function follow(start: URL): Promise<string> {
+  return (await followTo(start)).html;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -872,6 +876,7 @@ type Market = {
   detailOpened: boolean;
   advertiserName: string | null;
   advertiserProfile: string | null;
+  listedAsDepartment?: boolean;
 };
 
 const NEAR: Record<string, { slug: string; name: string; maxPages: number }[]> = {
@@ -1106,8 +1111,10 @@ async function collectInfoCasas(body: RequestBody) {
     ? `${origin}/venta/${target.kind}/${target.department}/${target.neighborhood}`
     : `${origin}/venta/${target.kind}/${target.department}`;
   try {
-    const html = await follow(parseHttps(pageUrl(root, target.page)));
-    const props = pagePropsOf(html);
+    const page = await followTo(parseHttps(pageUrl(root, target.page)));
+    const asked = (target.neighborhood || "").replace(/-/g, " ");
+    const collapsed = Boolean(target.neighborhood && !page.url.pathname.toLowerCase().split("/").includes(target.neighborhood));
+    const props = pagePropsOf(page.html);
     const bundle = props ? searchRows(props) : { rows: [], hasMore: false, total: null, lastPage: null };
     const listings = bundle.rows.map((row) => {
       const item = infoMarket(row);
@@ -1116,10 +1123,13 @@ async function collectInfoCasas(body: RequestBody) {
       item.source = source;
       return item;
     });
-    const asked = (target.neighborhood || "").replace(/-/g, " ");
     const names = listings.map((item) => item.neighborhood).filter((name): name is string => Boolean(name));
     const hits = names.filter((name) => fold(name).includes(asked) || asked.includes(fold(name))).length;
-    const rejected = Boolean(asked && names.length >= 5 && hits / names.length < 0.4);
+    const rejected = Boolean(asked && !collapsed && names.length >= 5 && hits / names.length < 0.4);
+    const departmentFallback = Boolean(asked && collapsed && listings.length);
+    if (departmentFallback) {
+      for (const item of listings) item.listedAsDepartment = true;
+    }
     return {
       ok: true,
       page: target.page,
@@ -1127,11 +1137,45 @@ async function collectInfoCasas(body: RequestBody) {
       lastPage: bundle.lastPage,
       listings: rejected ? [] : listings,
       rejected,
-      note: rejected ? `La búsqueda ${target.neighborhood} no devolvió ese barrio. No se mezcló otro listado.` : null,
+      departmentFallback,
+      note: rejected
+        ? `La búsqueda ${target.neighborhood} no devolvió ese barrio. No se mezcló otro listado.`
+        : departmentFallback
+          ? `${source} no tiene una página de ${asked}. Muestra las casas de ${target.department.replace(/-/g, " ")}. Esas entran; un barrio con otro nombre queda afuera.`
+          : null,
     };
   } catch (err) {
     return { ok: false, listings: [], page: target.page, error: err instanceof Error ? err.message : "No se pudo leer InfoCasas." };
   }
+}
+
+async function gallitoList(kind: string, department: string, neighborhood: string, page: number) {
+  const base = `https://www.gallito.com.uy/inmuebles/${kind}/venta/${department}/${neighborhood}`;
+  const url = page === 1 ? base : `${base}?pag=${page}`;
+  const html = await follow(parseHttps(url));
+  const list = jsonLdNodes(html).find((node) => node["@type"] === "ItemList");
+  const elements = Array.isArray(list?.itemListElement) ? list.itemListElement : [];
+  const listings: Market[] = [];
+  for (const element of elements) {
+    const item = asRecord(asRecord(element)?.item) ?? asRecord(element);
+    const link = str(item?.url);
+    const offer = asRecord(item?.offers);
+    const price = num(offer?.price);
+    if (!link) continue;
+    listings.push(blankMarket({
+      id: link,
+      source: "Gallito",
+      url: link,
+      title: (str(item?.name) || "Propiedad").slice(0, 140),
+      price,
+      bedrooms: bedsFromUrl(link),
+      neighborhood: neighborhood.replace(/-/g, " "),
+      department,
+      propertyType: kind === "casas" ? "Casa" : "Apartamento",
+      detailOpened: false,
+    }));
+  }
+  return { listings, hasNext: html.includes(`pag=${page + 1}`), announced: num(list?.numberOfItems) };
 }
 
 async function collectGallito(body: RequestBody) {
@@ -1139,39 +1183,28 @@ async function collectGallito(body: RequestBody) {
   if (!target.department || !target.neighborhood || !Number.isInteger(target.page) || target.page < 1 || target.page > 8) {
     return { ok: false, listings: [], error: "Búsqueda inválida.", page: target.page };
   }
-  const base = `https://www.gallito.com.uy/inmuebles/${target.kind}/venta/${target.department}/${target.neighborhood}`;
-  const url = target.page === 1 ? base : `${base}?pag=${target.page}`;
   try {
-    const html = await follow(parseHttps(url));
-    const list = jsonLdNodes(html).find((node) => node["@type"] === "ItemList");
-    const elements = Array.isArray(list?.itemListElement) ? list.itemListElement : [];
-    const listings: Market[] = [];
-    for (const element of elements) {
-      const item = asRecord(asRecord(element)?.item) ?? asRecord(element);
-      const link = str(item?.url);
-      const offer = asRecord(item?.offers);
-      const price = num(offer?.price);
-      if (!link) continue;
-      const beds = bedsFromUrl(link);
-      listings.push(blankMarket({
-        id: link,
-        source: "Gallito",
-        url: link,
-        title: (str(item?.name) || "Propiedad").slice(0, 140),
-        price,
-        bedrooms: beds,
-        neighborhood: target.neighborhood.replace(/-/g, " "),
-        department: target.department,
-        propertyType: target.kind === "casas" ? "Casa" : "Apartamento",
-        detailOpened: false,
-      }));
+    let place = target.neighborhood;
+    let departmentFallback = false;
+    let page = await gallitoList(target.kind, target.department, place, target.page);
+    if (!page.listings.length && place !== target.department) {
+      page = await gallitoList(target.kind, target.department, target.department, target.page);
+      place = target.department;
+      departmentFallback = page.listings.length > 0;
+      if (departmentFallback) {
+        for (const item of page.listings) item.listedAsDepartment = true;
+      }
     }
     return {
       ok: true,
       page: target.page,
-      listings,
-      hasNext: html.includes(`pag=${target.page + 1}`),
-      announced: num(list?.numberOfItems),
+      listings: page.listings,
+      hasNext: page.hasNext,
+      announced: page.announced,
+      departmentFallback,
+      note: departmentFallback
+        ? `Gallito no publica ${target.neighborhood.replace(/-/g, " ")}. Se tomaron las casas de ${target.department.replace(/-/g, " ")}.`
+        : null,
     };
   } catch (err) {
     return { ok: false, listings: [], page: target.page, error: err instanceof Error ? err.message : "No se pudo leer Gallito." };
@@ -1212,14 +1245,32 @@ function casaswebCards(html: string, kind: string, department: string, neighborh
 async function collectCasasweb(body: RequestBody) {
   const target = searchTarget(body, "casasweb");
   if (!target.department || !target.neighborhood) return { ok: false, listings: [], error: "Búsqueda inválida." };
-  const url = `https://casasweb.com/venta/${target.kind}/${target.department}/${target.neighborhood}`;
+  const specific = `https://casasweb.com/venta/${target.kind}/${target.department}/${target.neighborhood}`;
+  const departmentUrl = `https://casasweb.com/venta/${target.kind}/${target.department}`;
   try {
-    const html = await follow(parseHttps(url));
-    const listings = casaswebCards(html, target.kind, target.department, target.neighborhood);
+    let html: string;
+    let place = target.neighborhood;
+    let departmentFallback = false;
+    try {
+      html = await follow(parseHttps(specific));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "";
+      if (!/404/.test(message)) throw err;
+      html = await follow(parseHttps(departmentUrl));
+      place = target.department;
+      departmentFallback = true;
+    }
+    const listings = casaswebCards(html, target.kind, target.department, place);
+    if (departmentFallback) {
+      for (const item of listings) item.listedAsDepartment = true;
+    }
     return {
       ok: true,
       listings,
-      note: "Casasweb muestra una sola página. page=2 repite los mismos avisos, así que no se pagina.",
+      departmentFallback,
+      note: departmentFallback
+        ? `Casasweb no tiene una página de ${target.neighborhood.replace(/-/g, " ")}. Se tomaron las casas de ${target.department.replace(/-/g, " ")}.`
+        : "Casasweb muestra una sola página. page=2 repite los mismos avisos, así que no se pagina.",
       announced: listings.length,
     };
   } catch (err) {
