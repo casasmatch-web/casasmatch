@@ -141,6 +141,14 @@ export function ResultsPage({ data, onBack }: Props) {
               <a href={subject.url} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex items-center gap-1 text-sm text-[#0D9488] hover:underline">
                 Ver publicación original <ExternalLink className="w-3.5 h-3.5" />
               </a>
+              {data.copies.length > 0 && (
+                <p className="mt-3 text-sm text-gray-600">
+                  Mismo inmueble analizado, no entra en la mediana:
+                  {data.copies.map((item) => (
+                    <a key={item.url} className="ml-2 text-[#0D9488]" href={item.url} target="_blank" rel="noreferrer">{item.source}</a>
+                  ))}
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -158,11 +166,12 @@ export function ResultsPage({ data, onBack }: Props) {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4 text-sm">
             <div><div className="text-lg font-semibold text-[#134E4A]">{data.report.found}</div><div className="text-gray-500">Filas devueltas por los portales</div></div>
             <div><div className="text-lg font-semibold text-[#134E4A]">{data.report.opened}</div><div className="text-gray-500">Fichas leídas</div></div>
-            <div><div className="text-lg font-semibold text-[#134E4A]">{data.report.unique}</div><div className="text-gray-500">Propiedades únicas</div></div>
+            <div><div className="text-lg font-semibold text-[#134E4A]">{data.report.unique}</div><div className="text-gray-500">Propiedades físicas</div></div>
             <div><div className="text-lg font-semibold text-[#134E4A]">{data.report.usedInValuation}</div><div className="text-gray-500">Entran en la mediana</div></div>
           </div>
           <p className="mt-3 text-sm text-gray-600">
-            Comparables de la zona: {data.report.classified}. Anunciantes distintos: {data.report.advertisers}. Verificadas en esta localidad: {data.report.verified}. Pendientes de verificar: {data.report.pendingAdvertisers}.
+            Comparables de la zona: {data.report.classified}. URLs distintas: {data.report.urls}. Publicaciones del mismo inmueble, fuera de los comparables: {data.report.subjectCopies}. Otras publicaciones repetidas: {data.report.folded - data.report.subjectCopies}. Coincidencias sin fusionar: {data.report.reviewMatches}.
+            Anunciantes distintos: {data.report.advertisers}. Verificadas en esta localidad: {data.report.verified}. Pendientes de verificar: {data.report.pendingAdvertisers}.
             Muy similares: {counts[1]}. Útiles: {counts[2]}. Referencias: {counts[3]}. No comparables: {counts[4]}.
           </p>
           {data.report.fresh != null && (

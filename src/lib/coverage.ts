@@ -29,6 +29,10 @@ export type MarketReport = {
   unique: number;
   classified: number;
   usedInValuation: number;
+  urls: number;
+  subjectCopies: number;
+  folded: number;
+  reviewMatches: number;
   advertisers: number;
   verified: number;
   pendingAdvertisers: number;
@@ -80,6 +84,7 @@ export function marketReport(input: {
   coverage: Coverage[];
   sampleSize: number;
   previousUrls?: string[] | null;
+  copies?: Listing[];
 }): MarketReport {
   const groups = new Map<string, Coverage[]>();
   for (const row of input.coverage) {
@@ -137,6 +142,10 @@ export function marketReport(input: {
     unique: input.items.length,
     classified: input.items.filter((item) => item.group !== 4).length,
     usedInValuation: input.sampleSize,
+    urls: new Set(input.listings.map((item) => item.url.split("?")[0])).size,
+    subjectCopies: input.copies?.length || 0,
+    folded: input.items.reduce((sum, item) => sum + (item.alsoOn?.length || 0), 0) + (input.copies?.length || 0),
+    reviewMatches: input.items.filter((item) => item.reviewMatch).length,
     advertisers: names.size,
     verified: zone.here.length,
     pendingAdvertisers: [...names.values()].filter((item) => item.pending).length,

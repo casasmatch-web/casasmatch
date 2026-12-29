@@ -1,4 +1,4 @@
-import { classify, valuate, type Classified, type Coverage, type Listing } from "./market.ts";
+import { classify, markReview, sameListing, valuate, type Classified, type Coverage, type Listing } from "./market.ts";
 import { marketReport, readSnapshot, writeSnapshot, zoneKey, type MarketReport } from "./coverage.ts";
 
 export type Plan = {
@@ -15,6 +15,7 @@ export type Plan = {
 export type SearchState = {
   subject: Listing;
   items: Classified[];
+  copies: Listing[];
   coverage: Coverage[];
   valuation: ReturnType<typeof valuate>;
   report: MarketReport;
@@ -65,15 +66,23 @@ function rank(item: Listing, subject: Listing): number {
 }
 
 function emit(subject: Listing, listings: Listing[], coverage: Coverage[], progress: string | null, limitations: string[]): SearchState {
-  const items = classify(subject, listings);
+  const copies: Listing[] = [];
+  const seen = new Set<string>();
+  for (const item of listings) {
+    const url = item.url.split("?")[0];
+    if (url === subject.url.split("?")[0] || seen.has(url) || !sameListing(subject, item)) continue;
+    seen.add(url);
+    copies.push(item);
+  }
+  const items = markReview(classify(subject, listings));
   const valuation = valuate(subject, items);
   const key = zoneKey(subject);
   const previousUrls = typeof localStorage === "undefined" ? null : readSnapshot(key);
-  const report = marketReport({ subject, listings, items, coverage, sampleSize: valuation.sampleSize, previousUrls });
+  const report = marketReport({ subject, listings, items, coverage, sampleSize: valuation.sampleSize, previousUrls, copies });
   if (typeof localStorage !== "undefined" && progress == null) {
     writeSnapshot(key, listings.map((item) => item.url.split("?")[0]));
   }
-  return { subject, items, coverage: coverage.map((item) => ({ ...item, errors: [...item.errors] })), valuation, report, progress, limitations };
+  return { subject, items, copies, coverage: coverage.map((item) => ({ ...item, errors: [...item.errors] })), valuation, report, progress, limitations };
 }
 
 export async function runSearch(url: string, onUpdate: (state: SearchState) => void) {

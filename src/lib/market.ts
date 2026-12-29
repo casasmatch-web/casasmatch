@@ -46,6 +46,7 @@ export type Listing = {
   alsoOn?: { source: string; url: string }[];
   possibleDuplicate?: boolean;
   seenAt?: string | null;
+  reviewMatch?: boolean;
 };
 
 export type Coverage = {
@@ -112,6 +113,36 @@ function close(a: number | null, b: number | null, ratio: number): boolean {
   return r >= 1 - ratio && r <= 1 + ratio;
 }
 
+function titleKey(title: string | null): string {
+  return fold(title || "").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+export function sameListing(a: Listing, b: Listing): boolean {
+  if (a.bedrooms != null && b.bedrooms != null && a.bedrooms !== b.bedrooms) return false;
+  if (a.bathrooms != null && b.bathrooms != null && a.bathrooms !== b.bathrooms) return false;
+  if (a.neighborhood && b.neighborhood && !samePlace(a.neighborhood, b.neighborhood)) return false;
+  const left = titleKey(a.title);
+  const right = titleKey(b.title);
+  if (left.length >= 24 && left === right) {
+    const priced = a.price != null && b.price != null && close(a.price, b.price, 0.08);
+    const sized = a.area != null && b.area != null && close(a.area, b.area, 0.08);
+    if (a.price != null && b.price != null && !priced) return false;
+    if (a.area != null && b.area != null && !sized) return false;
+    return priced || sized;
+  }
+  const key = addressKey(a.address);
+  return Boolean(
+    key &&
+    key === addressKey(b.address) &&
+    close(a.price, b.price, 0.01) &&
+    close(a.area, b.area, 0.01) &&
+    a.bedrooms === b.bedrooms &&
+    a.bathrooms != null &&
+    b.bathrooms != null &&
+    a.bathrooms === b.bathrooms,
+  );
+}
+
 export function dedupe(listings: Listing[]): Listing[] {
   const byUrl = new Map<string, Listing>();
   for (const item of listings) {
@@ -122,18 +153,7 @@ export function dedupe(listings: Listing[]): Listing[] {
   const items = [...byUrl.values()];
   const merged: Listing[] = [];
   for (const item of items) {
-    const key = addressKey(item.address);
-    const twin = key
-      ? merged.find((other) =>
-          other.source !== item.source &&
-          addressKey(other.address) === key &&
-          close(other.price, item.price, 0.01) &&
-          close(other.area, item.area, 0.01) &&
-          other.bedrooms === item.bedrooms &&
-          other.bathrooms != null &&
-          item.bathrooms != null &&
-          other.bathrooms === item.bathrooms)
-      : undefined;
+    const twin = merged.find((other) => other.source !== item.source && sameListing(other, item));
     if (twin) {
       twin.alsoOn = [...(twin.alsoOn || []), { source: item.source, url: item.url }];
       continue;
@@ -163,7 +183,7 @@ function distanceOf(subject: Listing, item: Listing): number | null {
 }
 
 export function classify(subject: Listing, listings: Listing[]): Classified[] {
-  const unique = dedupe(listings.filter((item) => item.url !== subject.url && item.id !== subject.id));
+  const unique = dedupe(listings.filter((item) => item.url.split("?")[0] !== subject.url.split("?")[0] && item.id !== subject.id && !sameListing(subject, item)));
   return unique.map((item) => {
     const distanceKm = distanceOf(subject, item);
     const typeOk = !subject.propertyType || !item.propertyType || fold(subject.propertyType) === fold(item.propertyType);
@@ -229,6 +249,25 @@ export function classify(subject: Listing, listings: Listing[]): Classified[] {
       return { ...item, group: 3 as const, distanceKm, reason: item.area ? "Misma zona, pero el precio o los metros se alejan demasiado para valuar." : "Hay precio, pero la ficha no trae metros. Sirve como referencia, no para valuar." };
     }
     return { ...item, group: 4 as const, distanceKm, reason: item.neighborhood && !sameHood ? "Es de otro barrio y no quedó dentro de 5 km." : "No alcanza la zona ni los datos para compararla." };
+  });
+}
+
+export function markReview(items: Classified[]): Classified[] {
+  return items.map((item) => {
+    const weak = items.some((other) =>
+      other !== item &&
+      other.source !== item.source &&
+      titleKey(other.title) !== titleKey(item.title) &&
+      other.bedrooms != null &&
+      item.bedrooms != null &&
+      other.bedrooms === item.bedrooms &&
+      other.bathrooms != null &&
+      item.bathrooms != null &&
+      other.bathrooms === item.bathrooms &&
+      samePlace(other.neighborhood, item.neighborhood) &&
+      close(other.price, item.price, 0.03) &&
+      close(other.area, item.area, 0.03));
+    return weak ? { ...item, reviewMatch: true } : item;
   });
 }
 
