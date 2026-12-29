@@ -453,6 +453,13 @@ function mercadoMarket(html: string, pageUrl: string): Market {
     : [];
   const departments = ["Artigas", "Canelones", "Cerro Largo", "Colonia", "Durazno", "Flores", "Florida", "Lavalleja", "Maldonado", "Montevideo", "Paysandú", "Río Negro", "Rivera", "Rocha", "Salto", "San José", "Soriano", "Tacuarembó", "Treinta y Tres"];
   const department = departments.find((name) => names.some((crumb) => slugify(crumb) === slugify(name))) || null;
+  const generic = new Set(["inmuebles", "casas", "apartamentos", "departamentos", "venta", "alquiler", "propiedades-individuales", "otras", "otros"]);
+  const deptSlug = department ? slugify(department) : "";
+  const deptAt = department ? names.findIndex((name) => slugify(name) === deptSlug) : -1;
+  const neighborhood = deptAt < 0 ? null : names.slice(deptAt + 1).find((name) => {
+    const slug = slugify(name);
+    return slug.length >= 3 && slug !== deptSlug && !generic.has(slug);
+  }) || null;
   const propertyType = names.some((name) => slugify(name) === "casas") ? "Casa" : names.some((name) => /apartamento|departamento/.test(slugify(name))) ? "Apartamento" : null;
   if (!propertyType) throw new Error("La ficha no dice si es casa o apartamento. No se asume uno.");
   if (!names.some((name) => slugify(name) === "venta" || slugify(name) === "alquiler")) {
@@ -474,7 +481,7 @@ function mercadoMarket(html: string, pageUrl: string): Market {
     bedrooms,
     bathrooms,
     garage: garages == null ? null : garages > 0,
-    neighborhood: null,
+    neighborhood,
     department,
     image: str(product.image),
     propertyType,
@@ -879,6 +886,10 @@ const NEAR: Record<string, { slug: string; name: string; maxPages: number }[]> =
   prado: [
     { slug: "aguada", name: "Aguada", maxPages: 2 },
     { slug: "reducto", name: "Reducto", maxPages: 2 },
+    { slug: "atahualpa", name: "Atahualpa", maxPages: 1 },
+  ],
+  atahualpa: [
+    { slug: "prado", name: "Prado", maxPages: 1 },
   ],
   pocitos: [
     { slug: "buceo", name: "Buceo", maxPages: 1 },
