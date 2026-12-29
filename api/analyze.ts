@@ -1588,6 +1588,28 @@ function areaIn(text: string): number | null {
   return area >= 15 && area <= 5000 ? area : null;
 }
 
+function detailValues(html: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const match of html.matchAll(/<(?:strong|b)>([^<]{2,40})<\/(?:strong|b)>\s*<span[^>]*>([\s\S]*?)<\/span>/gi)) {
+    const label = placeFold(match[1]);
+    const value = match[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    if (value && value.length < 80 && !out[label]) out[label] = value;
+  }
+  return out;
+}
+
+function placeFromCopy(text: string): Place | null {
+  const pick = (source: string) => {
+    let best: Place | null = null;
+    for (const dept of ["maldonado", "canelones", "montevideo"]) {
+      const found = placeInText(dept, source);
+      if (found && (!best || (BROAD.has(best.slug) && !BROAD.has(found.slug)))) best = found;
+    }
+    return best;
+  };
+  return pick(text.replace(/vista[^.!]{0,90}/gi, " ")) || pick(text);
+}
+
 function departmentIn(text: string): string | null {
   const folded = placeFold(text);
   let found: string | null = null;
@@ -1614,15 +1636,19 @@ function agencyMarket(html: string, pageUrl: string): Market | null {
   const floor = asRecord(about?.floorSize) || asRecord(node?.floorSize);
   const offer = node ? offerPrice(node) : { amount: null, currency: null };
   const text = shortText(html);
+  const details = detailValues(html);
   const seller = asRecord(node?.seller) || asRecord(node?.provider);
   const name = str(node?.name) || metaContent(html, "og:title") || text.slice(0, 140);
   const types = node ? nodeTypes(node).concat(nodeTypes(about || {})) : [];
-  const house = types.some((type) => /House|SingleFamily/i.test(type)) || (/\bcasa\b/i.test(name) && !/apart|monoambiente/i.test(name));
-  const price = offer.currency === "UYU" ? null : offer.amount && offer.amount >= 8000 && offer.amount <= 20000000 ? offer.amount : usdIn(text);
-  const departmentName = str(address?.addressRegion) || departmentIn(text);
-  const place = placeInText(departmentName, `${str(address?.addressLocality) || ""} ${name} ${text}`);
-  const neighborhood = place && !BROAD.has(place.slug) ? place.name : str(address?.addressLocality) || place?.name || null;
-  const department = place ? place.department.replace(/\b\w/g, (letter) => letter.toUpperCase()) : departmentName;
+  const kindLabel = details.tipo || "";
+  const house = /casa/i.test(kindLabel) || types.some((type) => /House|SingleFamily/i.test(type)) || (!kindLabel && /\bcasa\b/i.test(name) && !/apart|monoambiente/i.test(name));
+  const priceText = `${details.precio || ""} ${html.match(/class="price"[^>]*>[^<]{0,40}/i)?.[0] || ""}`;
+  const price = offer.currency === "UYU" ? null : offer.amount && offer.amount >= 8000 && offer.amount <= 20000000 ? offer.amount : usdIn(priceText) || usdIn(text);
+  const copy = `${str(address?.addressLocality) || ""} ${name} ${text}`;
+  const located = placeFromCopy(copy);
+  const departmentName = str(address?.addressRegion) || (located ? located.department.replace(/\b\w/g, (letter) => letter.toUpperCase()) : departmentIn(copy));
+  const neighborhood = located && !BROAD.has(located.slug) ? located.name : str(address?.addressLocality) || located?.name || null;
+  const department = departmentName;
   if (!name) return null;
   const item = blankMarket({
     id: pageUrl,
@@ -1630,16 +1656,16 @@ function agencyMarket(html: string, pageUrl: string): Market | null {
     url: pageUrl,
     title: name.slice(0, 140),
     price,
-    area: publishedArea(node || {}, floor) ?? areaIn(text),
-    bedrooms: num(about?.numberOfBedrooms) ?? num(node?.numberOfBedrooms) ?? (/monoambiente/i.test(name) ? 0 : num(text.match(/(\d+)\s*dormitorio/i)?.[1])),
-    bathrooms: num(about?.numberOfBathroomsTotal) ?? num(node?.numberOfBathroomsTotal),
+    area: publishedArea(node || {}, floor) ?? areaIn(details.tamano || details.superficie || "") ?? areaIn(text),
+    bedrooms: num(about?.numberOfBedrooms) ?? num(node?.numberOfBedrooms) ?? num(details.dormitorios) ?? (/monoambiente/i.test(name) ? 0 : num(text.match(/(\d+)\s*dormitorio/i)?.[1])),
+    bathrooms: num(about?.numberOfBathroomsTotal) ?? num(node?.numberOfBathroomsTotal) ?? num(details.banos),
     lat: coord(geo?.latitude),
     lng: coord(geo?.longitude),
     neighborhood,
     department,
     address: str(address?.streetAddress),
     propertyType: house ? "Casa" : "Apartamento",
-    operation: /alquiler/i.test(`${pageUrl} ${name}`) && !/venta/i.test(name) ? "Alquiler" : "Venta",
+    operation: /alquiler/i.test(details.status || "") || (/alquiler/i.test(`${pageUrl} ${name}`) && !/venta|comprar/i.test(`${name} ${details.status || ""}`)) ? "Alquiler" : "Venta",
     image: (node && jsonLdImage(node)) || metaContent(html, "og:image"),
     description: (str(node?.description) || metaContent(html, "description") || "").slice(0, 400) || null,
     detailOpened: true,
