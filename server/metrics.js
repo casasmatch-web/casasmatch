@@ -103,7 +103,7 @@ async function pushEvent(event) {
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token)
     return { stored: false, reason: "Falta la base Upstash. El evento no se guard\xF3." };
-  const response = await fetch(url, {
+  const response = await fetch(`${url.replace(/\/$/, "")}/pipeline`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify([["LPUSH", "cm:events", JSON.stringify(event)], ["LTRIM", "cm:events", 0, 4999]])
