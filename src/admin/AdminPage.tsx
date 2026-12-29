@@ -59,6 +59,7 @@ export function AdminPage() {
     const data = await response.json() as Payload;
     setPayload(data);
     if (!response.ok && response.status !== 401 && data.error) setError(data.error);
+    return response.status;
   };
 
   useEffect(() => {
@@ -87,7 +88,8 @@ export function AdminPage() {
       return;
     }
     setPassword('');
-    await load(days);
+    const status = await load(days);
+    if (status === 401) setError('El ingreso fue aceptado, pero la sesión no quedó guardada.');
   };
 
   const leave = async () => {

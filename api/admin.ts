@@ -10,7 +10,7 @@ function sessionOf(req: VercelRequest) {
   const secret = process.env.ADMIN_SESSION_SECRET || "";
   const token = readCookie(req.headers.cookie, "cm_session");
   const session = readSession(token, secret);
-  if (!session || !sameText(session.email, process.env.ADMIN_EMAIL || "")) return null;
+  if (!session || !sameText(session.email, (process.env.ADMIN_EMAIL || "").trim().toLowerCase())) return null;
   return session;
 }
 
