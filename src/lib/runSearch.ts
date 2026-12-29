@@ -1,4 +1,4 @@
-import { classify, markReview, sameListing, valuate, type Classified, type Coverage, type Listing } from "./market.ts";
+import { classify, markReview, placeCandidates, sameListing, slugify, valuate, type Classified, type Coverage, type Listing } from "./market.ts";
 import { marketReport, readSnapshot, writeSnapshot, zoneKey, type MarketReport } from "./coverage.ts";
 
 export type Plan = {
@@ -98,6 +98,31 @@ export async function runManual(
   await continueSearch(start, onUpdate);
 }
 
+async function localityFromTitle(subject: Listing, plan: Plan): Promise<{ slug: string; name: string; note: string; page: PageResult } | null> {
+  const labeled = subject.neighborhood;
+  for (const phrase of placeCandidates(subject.title)) {
+    const slug = slugify(phrase);
+    if (!slug || slug === plan.neighborhood || slug === plan.department) continue;
+    let page: PageResult;
+    try {
+      page = await post({ action: "infocasas", kind: plan.kind, department: plan.department, neighborhood: slug, page: 1 });
+    } catch {
+      continue;
+    }
+    if (!page.ok || page.rejected || !(page.listings || []).length) continue;
+    const names = (page.listings || []).map((item) => item.neighborhood).filter((name): name is string => Boolean(name));
+    const name = names.sort((a, b) => names.filter((item) => item === b).length - names.filter((item) => item === a).length)[0];
+    if (!name || slugify(name) !== slug) continue;
+    return {
+      slug,
+      name,
+      page,
+      note: `Mercado Libre la ubica en ${labeled || "un nombre que InfoCasas no usa como barrio"}. Ese listado no era la localidad. El título coincide con ${name} y ahí sí hay casas en venta.`,
+    };
+  }
+  return null;
+}
+
 async function continueSearch(
   start: PageResult & { subject?: Listing; plan?: Plan; limitations?: string[]; error?: string },
   onUpdate: (state: SearchState) => void,
@@ -116,7 +141,7 @@ async function continueSearch(
     return;
   }
 
-  const place = subject.neighborhood || plan.department;
+  let place = subject.neighborhood || plan.department;
   const primary: Coverage = {
     portal: "InfoCasas",
     location: place,
@@ -147,8 +172,17 @@ async function continueSearch(
       break;
     }
     if (data.rejected) {
-      primary.errors.push(data.note || "El listado no correspondía al barrio.");
-      break;
+      const alternative = page === 1 ? await localityFromTitle(subject, plan) : null;
+      if (!alternative) {
+        primary.errors.push(data.note || "El listado no correspondía al barrio.");
+        break;
+      }
+      plan.neighborhood = alternative.slug;
+      subject.neighborhood = alternative.name;
+      place = alternative.name;
+      primary.location = alternative.name;
+      limitations.push(alternative.note);
+      data = alternative.page;
     }
     primary.pagesConsulted += 1;
     if (data.total) primary.announced = data.total;

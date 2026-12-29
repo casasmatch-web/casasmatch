@@ -471,6 +471,8 @@ function mercadoMarket(html: string, pageUrl: string): Market {
   const garages = num(mercadoSpec(html, "Cocheras"));
   const totalArea = html.match(/(\d{2,5})\s*m²\s*totales/i);
   const privateArea = num(mercadoSpec(html, "Área privada")?.replace(/[^\d]/g, ""));
+  const lot = html.match(/terreno de\s*([\d.]{3,7})\s*m/i);
+  const lotMeters = lot ? Number(lot[1].replace(/\./g, "")) : null;
   const item = blankMarket({
     id: str(product.sku) || str(product.productID) || pageUrl,
     source: "Mercado Libre",
@@ -478,6 +480,7 @@ function mercadoMarket(html: string, pageUrl: string): Market {
     title: (str(product.name) || "Propiedad").slice(0, 140),
     price,
     area: totalArea ? Number(totalArea[1]) : privateArea,
+    areaTerrain: lotMeters != null && lotMeters >= 100 && lotMeters <= 100000 ? lotMeters : null,
     bedrooms,
     bathrooms,
     garage: garages == null ? null : garages > 0,

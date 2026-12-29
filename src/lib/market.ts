@@ -117,6 +117,29 @@ function titleKey(title: string | null): string {
   return fold(title || "").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
 }
 
+const PLACE_STOP = new Set("venta alquiler casa casas apartamento apartamentos departamento departamentos con sin amplio amplia terreno terrenos en un una uno de del la el los las y o a al por para sobre dormitorio dormitorios dorm bano banos garage garaje cochera cocheras patio jardin padron padrones proximo proxima reciclar usd metros metro".split(" "));
+
+export function slugify(name: string): string {
+  return name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
+export function placeCandidates(title: string): string[] {
+  const words = fold(title).replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(Boolean);
+  const phrases: string[] = [];
+  let current: string[] = [];
+  const flush = () => {
+    const phrase = current.join(" ");
+    if (phrase.length >= 5) phrases.push(phrase);
+    current = [];
+  };
+  for (const word of words) {
+    if (PLACE_STOP.has(word) || /^\d+$/.test(word)) flush();
+    else current.push(word);
+  }
+  flush();
+  return [...new Set(phrases)].sort((left, right) => right.length - left.length).slice(0, 3);
+}
+
 export function sameListing(a: Listing, b: Listing): boolean {
   if (a.bedrooms != null && b.bedrooms != null && a.bedrooms !== b.bedrooms) return false;
   if (a.bathrooms != null && b.bathrooms != null && a.bathrooms !== b.bathrooms) return false;
