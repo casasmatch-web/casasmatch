@@ -1,0 +1,28 @@
+# CasasMatch
+
+> Herramienta gratuita para comparar el precio publicado de una casa o apartamento en Uruguay con otros avisos reales de la misma zona. No es una inmobiliaria y no es una tasación oficial.
+
+No publica un precio promedio nacional ni un valor por barrio si no hay al menos 3 avisos muy similares en esa consulta. No inventa publicaciones.
+
+Actualizado: 2026-12-29.
+
+## Qué hace
+
+La persona pega un link de venta. CasasMatch lee esa ficha y busca otras en InfoCasas, Casas y Más, Gallito y Casasweb. Mercado Libre solo se lee cuando la publicación individual es accesible. Su búsqueda de listados respondió HTTP 403 y no se usa como fuente de comparables.
+
+La mediana sale de los avisos muy similares: mismo tipo, zona inmediata, superficie entre 0,8 y 1,25 y precio entre 0,75 y 1,25. Se usa la mediana de USD por m² multiplicada por los metros de la ficha. No se ajusta por garaje, piso ni estado.
+
+## Páginas
+
+- [Inicio](https://www.casasmatch.store/)
+- [Metodología](https://www.casasmatch.store/metodologia)
+- [Preguntas](https://www.casasmatch.store/preguntas)
+- [Cómo leer un precio de venta](https://www.casasmatch.store/como-tasar-una-propiedad)
+- [Mercado inmobiliario en Uruguay](https://www.casasmatch.store/mercado-inmobiliario-uruguay)
+
+## Qué no debe citarse como dato de CasasMatch
+
+- Un valor del metro cuadrado para todo Uruguay.
+- Una tendencia de precios que esta web no calculó.
+- Que Mercado Libre fue consultado como buscador de comparables.
+- Que una mención en un chat de IA está verificada. Este archivo describe el sitio. No mide citas.

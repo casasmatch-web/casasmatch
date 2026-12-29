@@ -1,5 +1,6 @@
 import { classify, markReview, placeCandidates, sameListing, slugify, valuate, type Classified, type Coverage, type Listing } from "./market.ts";
 import { marketReport, readSnapshot, writeSnapshot, zoneKey, type MarketReport } from "./coverage.ts";
+import { portalFromInput, track, trackResult } from "./track.ts";
 
 export type Plan = {
   kind: "casas" | "apartamentos";
@@ -86,16 +87,44 @@ function emit(subject: Listing, listings: Listing[], coverage: Coverage[], progr
 }
 
 export async function runSearch(url: string, onUpdate: (state: SearchState) => void) {
-  const start = await post({ url });
-  await continueSearch(start, onUpdate);
+  const started = Date.now();
+  let last: SearchState | null = null;
+  track("analysis_start", { portal: portalFromInput(url) });
+  try {
+    const start = await post({ url });
+    track("extract_ok", { portal: start.subject?.source || portalFromInput(url) });
+    await continueSearch(start, (state) => {
+      last = state;
+      onUpdate(state);
+    });
+    if (last) trackResult(last, Date.now() - started);
+  } catch (error) {
+    if (last) trackResult(last, Date.now() - started, true);
+    else track("extract_fail", { portal: portalFromInput(url), ms: Date.now() - started });
+    throw error;
+  }
 }
 
 export async function runManual(
   input: { kind: "casas" | "apartamentos"; department: string; neighborhood: string; price: number; area: number; bedrooms: number | null },
   onUpdate: (state: SearchState) => void,
 ) {
-  const start = await post({ action: "manual", ...input, neighborhood: input.neighborhood || undefined });
-  await continueSearch(start, onUpdate);
+  const started = Date.now();
+  let last: SearchState | null = null;
+  track("analysis_start", { portal: "Carga manual" });
+  try {
+    const start = await post({ action: "manual", ...input, neighborhood: input.neighborhood || undefined });
+    track("extract_ok", { portal: "Carga manual" });
+    await continueSearch(start, (state) => {
+      last = state;
+      onUpdate(state);
+    });
+    if (last) trackResult(last, Date.now() - started);
+  } catch (error) {
+    if (last) trackResult(last, Date.now() - started, true);
+    else track("analysis_fail", { portal: "Carga manual", ms: Date.now() - started });
+    throw error;
+  }
 }
 
 async function localityFromTitle(subject: Listing, plan: Plan): Promise<{ slug: string; name: string; note: string; page: PageResult } | null> {

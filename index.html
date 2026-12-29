@@ -6,11 +6,11 @@
     <title>CasasMatch | Analizá si el precio de una propiedad es justo en Uruguay</title>
     <meta name="description" content="Pegá el link de InfoCasas, Gallito o Casasweb y te decimos si el precio es justo. Compará valor por m² con avisos reales en Uruguay." />
     <meta name="keywords" content="análisis precio propiedad, valor m2 montevideo, comparar infocasas, precio justo apartamento uruguay, casasmatch" />
-    <link rel="canonical" href="https://casasmatch.vercel.app/" />
+    <link rel="canonical" href="https://www.casasmatch.store/" />
     <meta property="og:title" content="CasasMatch | Pegá el link y sabé si el precio es justo" />
-    <meta property="og:description" content="Análisis inmobiliario para Uruguay. Compará un aviso de InfoCasas, Gallito o Casasweb con otros del mismo barrio." />
+    <meta property="og:description" content="Análisis inmobiliario para Uruguay. Compará un aviso de venta con otros del mismo lugar. Si no hay 3 comparables, no inventamos un precio." />
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://casasmatch.vercel.app/" />
+    <meta property="og:url" content="https://www.casasmatch.store/" />
     <meta property="og:locale" content="es_UY" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="CasasMatch | Análisis de precios inmobiliarios en Uruguay" />
@@ -25,7 +25,7 @@
       "@type": "WebApplication",
       "name": "CasasMatch",
       "description": "Plataforma para analizar si el precio de una propiedad en Uruguay es justo comparando con datos de mercado.",
-      "url": "https://casasmatch.vercel.app/",
+      "url": "https://www.casasmatch.store/",
       "applicationCategory": "BusinessApplication",
       "operatingSystem": "Web",
       "offers": {
@@ -42,6 +42,16 @@
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <header>
+        <a href="/">CasasMatch</a>
+      </header>
+      <main>
+        <h1>CasasMatch compara el precio publicado de una propiedad en Uruguay</h1>
+        <p>Pegá un aviso de venta de InfoCasas, Casas y Más, Gallito, Casasweb o una ficha de Mercado Libre. Si hay al menos 3 avisos muy similares, mostramos una mediana de USD por m². Si no hay muestra, no inventamos un precio.</p>
+        <p><a href="/metodologia">Metodología</a> · <a href="/preguntas">Preguntas</a> · <a href="/como-tasar-una-propiedad">Cómo calcular un precio de venta</a> · <a href="/mercado-inmobiliario-uruguay">Mercado inmobiliario</a></p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

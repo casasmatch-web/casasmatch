@@ -1,11 +1,13 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Header, type ActiveView } from './components/Header.tsx';
 import { HeroAnalyzer } from './components/HeroAnalyzer.tsx';
 import { ResultsPage } from './components/ResultsPage.tsx';
 import { DirectoryPage } from './components/DirectoryPage.tsx';
 import { runSearch, runManual, type SearchState } from './lib/runSearch.ts';
-import { departments } from './data/agencies.ts';
+import { track } from './lib/track.ts';
 import { Link2, Home, CheckCircle, ChevronDown } from 'lucide-react';
+
+import { departments } from './data/agencies.ts';
 
 export default function App() {
   const [activeView, setActiveView] = useState<ActiveView>('home');
@@ -15,6 +17,12 @@ export default function App() {
   const [openFaq, setOpenFaq] = useState<number | null>(null);
   const [manualOpen, setManualOpen] = useState(false);
   const [manual, setManual] = useState({ kind: 'casas', department: 'montevideo', neighborhood: '', price: '', area: '', bedrooms: '' });
+
+  useEffect(() => {
+    if (sessionStorage.getItem('cm.visit')) return;
+    sessionStorage.setItem('cm.visit', '1');
+    track('visit');
+  }, []);
 
   const handleAnalyze = async (url: string) => {
     setAnalyzing(true);
@@ -63,7 +71,7 @@ export default function App() {
   const faqs = [
     { q: '¿CasasMatch es un servicio gratuito?', a: 'Sí. El análisis de un link es gratuito y no requiere registro.' },
     { q: '¿Con qué sitios funciona?', a: 'Publicaciones de venta de InfoCasas, Casas y Más, Gallito, Casasweb y una ficha de Mercado Libre Uruguay. En Mercado Libre no se buscan otros avisos: su API no los entrega. Si el link no se puede leer, se pueden cargar departamento, precio y metros a mano.' },
-    { q: '¿Qué datos guardan de mí?', a: 'No hay registro. No guardamos una cuenta ni el link que pegás.' },
+    { q: '¿Qué datos guardan de mí?', a: 'No hay cuenta. No guardamos el link que pegás. Si la medición está activa, se cuenta la visita y el resultado del análisis: portal, departamento, localidad y si terminó. No se guarda la dirección de la ficha.' },
     { q: '¿El análisis es una tasación oficial?', a: 'No. Si hay al menos 3 avisos comparables, mostramos una mediana. Si no alcanza la muestra, no inventamos un precio.' },
     { q: '¿Por qué hay avisos que no entran en el precio?', a: 'Primero se leen las páginas del barrio. Después se separan en muy similares, útiles y referencias. Solo los muy similares arman la mediana. El resto se puede ver, pero no cambia el número.' },
   ];
@@ -193,6 +201,12 @@ export default function App() {
       </section>
 
       <footer className="border-t border-gray-100 py-8 text-center text-sm text-gray-400">
+        <nav className="flex flex-wrap justify-center gap-4 mb-3">
+          <a href="/metodologia">Metodología</a>
+          <a href="/preguntas">Preguntas</a>
+          <a href="/como-tasar-una-propiedad">Precio de venta</a>
+          <a href="/mercado-inmobiliario-uruguay">Mercado uruguayo</a>
+        </nav>
         CasasMatch · Uruguay · Análisis inmobiliario
       </footer>
     </div>
