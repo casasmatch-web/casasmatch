@@ -22,7 +22,7 @@ const GROUP_LABEL = {
 } as const;
 
 export function ResultsPage({ data, onBack }: Props) {
-  const [group, setGroup] = useState<1 | 2 | 3>(1);
+  const [group, setGroup] = useState<1 | 2 | 3 | null>(null);
   const [radius, setRadius] = useState<1 | 2 | 3>(1);
   const subject = data.subject;
   const advertiser = matchAdvertiser(subject.advertiserName);
@@ -32,15 +32,18 @@ export function ResultsPage({ data, onBack }: Props) {
     3: data.items.filter((item) => item.group === 3).length,
     4: data.items.filter((item) => item.group === 4).length,
   }), [data.items]);
+  const selected: 1 | 2 | 3 = group ?? (counts[1] ? 1 : counts[2] ? 2 : 3);
   const visible = data.items
-    .filter((item) => item.group === group)
-    .sort((a, b) => (a.distanceKm ?? 99) - (b.distanceKm ?? 99));
+    .filter((item) => item.group === selected)
+    .sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
   const radii = radiusCounts(subject, data.items);
   const center = subject.lat != null && subject.lng != null ? [subject.lat, subject.lng] as [number, number] : null;
-  const points = data.items
-    .filter((item) => item.group !== 4 && item.lat != null && item.lng != null && Math.abs(item.lat) > 30)
-    .filter((item) => item.distanceKm == null || item.distanceKm <= radius)
-    .map((item) => ({
+  const located = data.items.filter((item) => item.group !== 4 && item.lat != null && item.lng != null && Math.abs(item.lat) > 30);
+  const inRadius = located.filter((item) => item.distanceKm == null || item.distanceKm <= radius);
+  const nearest = [...located].sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999)).slice(0, 12);
+  const mapped = inRadius.length ? inRadius : nearest;
+  const widened = inRadius.length === 0 && nearest.length > 0;
+  const points = mapped.map((item) => ({
       lat: item.lat as number,
       lng: item.lng as number,
       title: item.title,
@@ -216,6 +219,7 @@ export function ResultsPage({ data, onBack }: Props) {
         <p className="text-sm text-gray-600 mb-3">
           Mismo barrio: {radii.hood}. Hasta 1 km: {radii.km1}. Hasta 2 km: {radii.km2}. Hasta 3 km: {radii.km3}.
           {radii.noGps ? ` ${radii.noGps} avisos no tienen GPS y no entran en esos radios.` : ''}
+          {widened ? ' Dentro de ese radio no hay avisos. El mapa muestra los más cercanos publicados, aunque pasen los 10 km.' : ''}
         </p>
         <PropertyMap
           center={center}
@@ -231,13 +235,13 @@ export function ResultsPage({ data, onBack }: Props) {
 
         <div className="flex gap-2 mb-4 overflow-x-auto">
           {([1, 2, 3] as const).map((id) => (
-            <button key={id} onClick={() => setGroup(id)} className={`px-4 py-2 rounded-full text-sm whitespace-nowrap ${group === id ? 'bg-[#0D9488] text-white' : 'bg-white text-[#134E4A]'}`}>
+            <button key={id} onClick={() => setGroup(id)} className={`px-4 py-2 rounded-full text-sm whitespace-nowrap ${selected === id ? 'bg-[#0D9488] text-white' : 'bg-white text-[#134E4A]'}`}>
               {GROUP_LABEL[id]} ({counts[id]})
             </button>
           ))}
         </div>
 
-        {group === 1 && columns.length > 1 && (
+        {selected === 1 && columns.length > 1 && (
           <div className="bg-white rounded-2xl shadow-sm mb-6 overflow-x-auto">
             <table className="min-w-[640px] w-full text-sm">
               <thead>
@@ -269,7 +273,11 @@ export function ResultsPage({ data, onBack }: Props) {
 
         <div className="space-y-3">
           {visible.length === 0 && (
-            <div className="bg-white rounded-2xl shadow-sm p-5 text-sm text-gray-600">Todavía no hay avisos en este grupo.</div>
+            <div className="bg-white rounded-2xl shadow-sm p-5 text-sm text-gray-600">
+              {counts[1] + counts[2] + counts[3] === 0
+                ? 'No hay casas publicadas en esa localidad ni en el departamento.'
+                : 'En este grupo no hay avisos. Las más cercanas están en otra pestaña.'}
+            </div>
           )}
           {visible.slice(0, 40).map((item) => (
             <Card key={item.url} subject={subject} item={item} />
