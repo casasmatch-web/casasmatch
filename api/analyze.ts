@@ -11,6 +11,7 @@ const ALLOWED = new Set([
   "gallito.com.uy",
   "www.casasweb.com",
   "casasweb.com",
+  "casa.mercadolibre.com.uy",
 ]);
 const MAX_BYTES = 1_800_000;
 const TIMEOUT_MS = 7_000;
@@ -55,7 +56,7 @@ function parseHttps(raw: string): URL {
   if (url.protocol !== "https:") throw new Error("Solo se aceptan links HTTPS.");
   if (url.username || url.password) throw new Error("La URL no puede incluir credenciales.");
   if (!ALLOWED.has(url.hostname.toLowerCase())) {
-    throw new Error("Ese sitio no tiene adaptador. Se pueden leer publicaciones de InfoCasas, Casas y Más, Gallito y Casasweb. Mercado Libre pide verificación y no se consulta. Un sitio propio de una inmobiliaria queda pendiente: no se recorre sin un adaptador, para no saltarse sus controles.");
+    throw new Error("Ese sitio no tiene adaptador. Se leen publicaciones de InfoCasas, Casas y Más, Gallito, Casasweb y una ficha de casa.mercadolibre.com.uy. No se busca el mercado dentro de Mercado Libre: su API respondió 403.");
   }
   return url;
 }
@@ -72,6 +73,9 @@ function assertListing(raw: string): URL {
   }
   if (host.endsWith("casasweb.com") && !/cw\d+/i.test(path)) {
     throw new Error("Pegá el link de una publicación de Casasweb, no de un listado.");
+  }
+  if (host === "casa.mercadolibre.com.uy" && !/MLU-?\d+/i.test(path)) {
+    throw new Error("El link de Mercado Libre no trae un id MLU. No se lee un listado ni se completa con el título.");
   }
   return url;
 }
@@ -415,6 +419,70 @@ function manualSubject(body: RequestBody) {
       "Los sitios propios de cada inmobiliaria no se recorren.",
     ],
   };
+}
+
+function mercadoSpec(html: string, label: string): string | null {
+  const match = html.match(new RegExp(`${label}</div></th>\\s*<td[^>]*>\\s*<span[^>]*>([^<]+)</span>`, "i"));
+  return match?.[1]?.replace(/\s+/g, " ").trim() || null;
+}
+
+function mercadoMarket(html: string, pageUrl: string): Market {
+  const blocks = [...html.matchAll(/<script type="application\/ld\+json"[^>]*>(.*?)<\/script>/gs)]
+    .map((match) => {
+      try {
+        return asRecord(JSON.parse(match[1]));
+      } catch {
+        return null;
+      }
+    })
+    .filter((item): item is Record<string, unknown> => Boolean(item));
+  const product = blocks.find((item) => item["@type"] === "Product");
+  if (!product) {
+    throw new Error("Mercado Libre respondió la página, pero no publicó los datos de la ficha. No se usan el título ni un HTTP 200 como reemplazo.");
+  }
+  const offers = asRecord(product.offers);
+  const currency = str(offers?.priceCurrency);
+  if (currency && currency !== "USD") {
+    throw new Error(`La publicación está en ${currency}. No se convierte a dólares.`);
+  }
+  const price = num(offers?.price);
+  if (price == null) throw new Error("Mercado Libre no publicó el precio en los datos de la ficha.");
+  const crumbs = blocks.find((item) => item["@type"] === "BreadcrumbList");
+  const names = Array.isArray(crumbs?.itemListElement)
+    ? crumbs.itemListElement.map((item) => str(asRecord(asRecord(item)?.item)?.name) || "").filter(Boolean)
+    : [];
+  const departments = ["Artigas", "Canelones", "Cerro Largo", "Colonia", "Durazno", "Flores", "Florida", "Lavalleja", "Maldonado", "Montevideo", "Paysandú", "Río Negro", "Rivera", "Rocha", "Salto", "San José", "Soriano", "Tacuarembó", "Treinta y Tres"];
+  const department = departments.find((name) => names.some((crumb) => slugify(crumb) === slugify(name))) || null;
+  const propertyType = names.some((name) => slugify(name) === "casas") ? "Casa" : names.some((name) => /apartamento|departamento/.test(slugify(name))) ? "Apartamento" : null;
+  if (!propertyType) throw new Error("La ficha no dice si es casa o apartamento. No se asume uno.");
+  if (!names.some((name) => slugify(name) === "venta" || slugify(name) === "alquiler")) {
+    throw new Error("La ficha no dice si es venta o alquiler. No se asume una operación.");
+  }
+  const operation = names.some((name) => slugify(name) === "alquiler") ? "Alquiler" : "Venta";
+  const bedrooms = num(mercadoSpec(html, "Dormitorios"));
+  const bathrooms = num(mercadoSpec(html, "Baños"));
+  const garages = num(mercadoSpec(html, "Cocheras"));
+  const totalArea = html.match(/(\d{2,5})\s*m²\s*totales/i);
+  const privateArea = num(mercadoSpec(html, "Área privada")?.replace(/[^\d]/g, ""));
+  const item = blankMarket({
+    id: str(product.sku) || str(product.productID) || pageUrl,
+    source: "Mercado Libre",
+    url: pageUrl.split("#")[0],
+    title: (str(product.name) || "Propiedad").slice(0, 140),
+    price,
+    area: totalArea ? Number(totalArea[1]) : privateArea,
+    bedrooms,
+    bathrooms,
+    garage: garages == null ? null : garages > 0,
+    neighborhood: null,
+    department,
+    image: str(product.image),
+    propertyType,
+    operation,
+    detailOpened: true,
+    description: str(offers?.availability) ? `La ficha declara ${str(offers?.availability)}. No se revalidó.` : null,
+  });
+  return item;
 }
 
 function median(values: number[]): number | null {
@@ -1165,6 +1233,7 @@ async function collectSubject(url: string) {
   const host = new URL(url).hostname.toLowerCase();
   let listing: Market | null;
   if (host.includes("gallito") || host.includes("casasweb")) listing = marketFromJsonLd(html, url);
+  else if (host === "casa.mercadolibre.com.uy") listing = mercadoMarket(html, url);
   else {
     const props = pagePropsOf(html);
     const raw = props ? listingFrom(props) : null;
@@ -1191,7 +1260,9 @@ async function collectSubject(url: string) {
       rent: Boolean(listing.operation && /alquiler/i.test(listing.operation)),
     },
     limitations: [
-      "Mercado Libre pide verificación de cuenta y no se consulta.",
+      listing.source === "Mercado Libre"
+        ? "Se leyó esta ficha en la página pública de Mercado Libre. La API oficial de items respondió 403, así que no se buscan otros avisos ahí. Los comparables salen de InfoCasas, Casas y Más, Gallito y Casasweb."
+        : "En Mercado Libre no se busca el mercado: la API oficial respondió 403. Una ficha de casa.mercadolibre.com.uy sí se puede leer.",
       "InfoCasas se recorre por páginas. El tope es 20 páginas del barrio (unos 420 avisos) para no dejar colgada la búsqueda.",
       "Casas y Más se lee hasta 2 páginas. Puede repetir avisos de InfoCasas. Si coinciden dirección, precio y superficie, se juntan.",
       "Gallito se pagina con ?pag=, hasta 6 páginas. De ese listado se abren hasta 12 fichas, primero las de precio más cercano.",

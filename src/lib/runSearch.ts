@@ -326,7 +326,18 @@ async function continueSearch(
     }
   }
 
-  coverage.push({
+  coverage.push(subject.source === "Mercado Libre" ? {
+    portal: "Mercado Libre",
+    location: place,
+    announced: null,
+    pagesConsulted: 1,
+    pagesAnnounced: null,
+    found: 0,
+    opened: 1,
+    errors: [],
+    pending: "Se leyó esta publicación. No se buscaron otros avisos: la API oficial respondió 403.",
+    consultedAt: new Date().toISOString(),
+  } : {
     portal: "Mercado Libre",
     location: place,
     announced: null,
@@ -335,7 +346,8 @@ async function continueSearch(
     found: 0,
     opened: 0,
     errors: [],
-    pending: "Pide verificación de cuenta. No se consulta.",
+    pending: "No se consultó el listado. La API oficial respondió 403.",
+    consultedAt: null,
   });
   push(null);
 }

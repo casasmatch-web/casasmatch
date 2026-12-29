@@ -62,7 +62,7 @@ export default function App() {
 
   const faqs = [
     { q: '¿CasasMatch es un servicio gratuito?', a: 'Sí. El análisis de un link es gratuito y no requiere registro.' },
-    { q: '¿Con qué sitios funciona?', a: 'Publicaciones de venta de InfoCasas, Casas y Más, Gallito y Casasweb. Si el link no se puede leer, se pueden cargar departamento, precio y metros a mano. Mercado Libre pide verificación y no se consulta. El sitio de cada inmobiliaria no se recorre solo.' },
+    { q: '¿Con qué sitios funciona?', a: 'Publicaciones de venta de InfoCasas, Casas y Más, Gallito, Casasweb y una ficha de Mercado Libre Uruguay. En Mercado Libre no se buscan otros avisos: su API no los entrega. Si el link no se puede leer, se pueden cargar departamento, precio y metros a mano.' },
     { q: '¿Qué datos guardan de mí?', a: 'No hay registro. No guardamos una cuenta ni el link que pegás.' },
     { q: '¿El análisis es una tasación oficial?', a: 'No. Si hay al menos 3 avisos comparables, mostramos una mediana. Si no alcanza la muestra, no inventamos un precio.' },
     { q: '¿Por qué hay avisos que no entran en el precio?', a: 'Primero se leen las páginas del barrio. Después se separan en muy similares, útiles y referencias. Solo los muy similares arman la mediana. El resto se puede ver, pero no cambia el número.' },
