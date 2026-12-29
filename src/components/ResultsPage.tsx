@@ -58,6 +58,8 @@ export function ResultsPage({ data, onBack }: Props) {
   const rows: { label: string; key: keyof Listing }[] = [
     { label: 'Precio', key: 'price' },
     { label: 'Barrio', key: 'neighborhood' },
+    { label: 'Balneario', key: 'balneario' },
+    { label: 'Calle', key: 'street' },
     { label: 'Superficie', key: 'area' },
     { label: 'Exterior declarado', key: 'areaExterior' },
     { label: 'Dormitorios', key: 'bedrooms' },
@@ -96,8 +98,10 @@ export function ResultsPage({ data, onBack }: Props) {
             <div className="p-6 md:w-3/5">
               <div className="text-sm text-[#0D9488] mb-1 flex items-center gap-1">
                 <MapPin className="w-3.5 h-3.5" /> {subject.neighborhood || 'Barrio no publicado'}
+                {subject.balneario && subject.balneario !== subject.neighborhood ? ` · ${subject.balneario}` : ''}
                 {subject.department ? `, ${subject.department}` : ''} · {subject.source}
               </div>
+              {subject.street && <div className="text-sm text-gray-600 mb-3">{subject.street}</div>}
               <h1 className="text-2xl font-bold text-[#134E4A] leading-tight mb-4">{subject.title}</h1>
               <div className="mb-4 rounded-xl bg-[#F4F6F8] px-3 py-2 text-sm text-gray-600">
                 {subject.advertiserName ? (
@@ -301,6 +305,7 @@ function Card({ subject, item }: { subject: Listing; item: Classified }) {
               <div className="text-xs text-[#0D9488]">{item.source}{item.possibleDuplicate ? ' · posible duplicado' : ''}{item.alsoOn?.length ? ` · también en ${item.alsoOn.map((link) => link.source).join(', ')}` : ''}</div>
               <h3 className="font-semibold text-[#134E4A] text-sm">{item.title}</h3>
               <div className="text-xs text-gray-500 mt-0.5">
+                {item.street ? `${item.street} · ` : ''}
                 {item.area ? `${item.area} m²` : 'm² no informados'}
                 {item.bedrooms != null ? ` · ${item.bedrooms} dorm` : ''}
                 {item.distanceKm != null ? ` · ${item.distanceKm} km` : ''}

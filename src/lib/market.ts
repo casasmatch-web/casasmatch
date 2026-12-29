@@ -32,6 +32,8 @@ export type Listing = {
   rented: Tri;
   needsReform: Tri;
   neighborhood: string | null;
+  balneario?: string | null;
+  street?: string | null;
   department: string | null;
   address: string | null;
   lat: number | null;

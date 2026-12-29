@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { isCoastDepartment, refinePlace, streetOf } from "../src/data/coast.ts";
 
 const ALLOWED = new Set([
   "www.infocasas.com.uy",
@@ -865,6 +866,8 @@ type Market = {
   rented: boolean | null;
   needsReform: boolean | null;
   neighborhood: string | null;
+  balneario: string | null;
+  street: string | null;
   department: string | null;
   address: string | null;
   lat: number | null;
@@ -949,6 +952,8 @@ function blankMarket(partial: Pick<Market, "id" | "source" | "url" | "title"> & 
     rented: null,
     needsReform: null,
     neighborhood: null,
+    balneario: null,
+    street: null,
     department: null,
     address: null,
     lat: null,
@@ -998,6 +1003,20 @@ function applyText(item: Market, text: string) {
   if (/planta baja/.test(t) && item.floor == null) item.floor = 0;
 }
 
+function applyCoast(item: Market): string | null {
+  const department = item.department;
+  if (!isCoastDepartment(department)) {
+    item.street = streetOf(item.address);
+    return null;
+  }
+  const refined = refinePlace(department, item.neighborhood, `${item.title}. ${item.address || ""}`);
+  if (refined.place) {
+    item.neighborhood = refined.place.name;
+    item.balneario = refined.place.kind === "balneario" ? refined.place.name : null;
+  }
+  item.street = streetOf(item.address);
+  return refined.note;
+}
 function facilityNames(listing: Record<string, unknown>): string[] {
   if (!Array.isArray(listing.facilities)) return [];
   return listing.facilities.map((item) => str(asRecord(item)?.name) || "").filter(Boolean);
@@ -1121,6 +1140,7 @@ async function collectInfoCasas(body: RequestBody) {
       const link = str(row.link) || "";
       if (link.startsWith("/")) item.url = `${origin}${link}`;
       item.source = source;
+      applyCoast(item);
       return item;
     });
     const names = listings.map((item) => item.neighborhood).filter((name): name is string => Boolean(name));
@@ -1195,6 +1215,7 @@ async function collectGallito(body: RequestBody) {
         for (const item of page.listings) item.listedAsDepartment = true;
       }
     }
+    for (const item of page.listings) applyCoast(item);
     return {
       ok: true,
       page: target.page,
@@ -1264,6 +1285,7 @@ async function collectCasasweb(body: RequestBody) {
     if (departmentFallback) {
       for (const item of listings) item.listedAsDepartment = true;
     }
+    for (const item of listings) applyCoast(item);
     return {
       ok: true,
       listings,
@@ -1290,7 +1312,7 @@ async function collectDetails(body: RequestBody) {
       return null;
     }
   }));
-  return { ok: true, listings: settled.filter((item): item is Market => Boolean(item)), errors };
+  return { ok: true, listings: settled.filter((item): item is Market => Boolean(item)).map((item) => { applyCoast(item); return item; }), errors };
 }
 
 async function collectSubject(url: string) {
@@ -1309,6 +1331,7 @@ async function collectSubject(url: string) {
     }
   }
   if (!listing) throw new Error("No se pudieron leer los datos de la publicación.");
+  const locationNote = applyCoast(listing);
   const neighborhood = slugify(listing.neighborhood || "");
   const department = slugify(listing.department || "");
   const kind = listing.propertyType && /\bcasa\b/i.test(listing.propertyType) ? "casas" : "apartamentos";
@@ -1325,6 +1348,7 @@ async function collectSubject(url: string) {
       rent: Boolean(listing.operation && /alquiler/i.test(listing.operation)),
     },
     limitations: [
+      locationNote,
       listing.source === "Mercado Libre"
         ? "Se leyó esta ficha en la página pública de Mercado Libre. La API oficial de items respondió 403, así que no se buscan otros avisos ahí. Los comparables salen de InfoCasas, Casas y Más, Gallito y Casasweb."
         : "En Mercado Libre no se busca el mercado: la API oficial respondió 403. Una ficha de casa.mercadolibre.com.uy sí se puede leer.",
@@ -1335,7 +1359,7 @@ async function collectSubject(url: string) {
       "Los sitios propios de cada inmobiliaria no se recorren. No hay un adaptador por empresa y varios no permiten extracción. Quedan como fuente pendiente.",
       "Un barrio limítrofe grande entra solo con las páginas indicadas en el plan. No se lee un mercado entero de miles de avisos.",
       "Si una característica no está en la ficha, queda como no informada. No se completa con un no.",
-    ],
+    ].filter((line): line is string => Boolean(line)),
   };
 }
 
