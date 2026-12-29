@@ -118,7 +118,7 @@ export function AdminPage() {
         <h1 className="text-2xl font-bold text-[#134E4A]">CasasMatch</h1>
         <p className="text-sm text-gray-500 mb-4">Panel privado. No está enlazado en el sitio público.</p>
         <form onSubmit={enter} className="space-y-3">
-          <input className="w-full border rounded-xl px-3 py-2" type="email" autoComplete="username" placeholder="Correo" value={email} onChange={(event) => setEmail(event.target.value)} />
+          <input className="w-full border rounded-xl px-3 py-2" type="text" autoComplete="username" placeholder="Usuario" value={email} onChange={(event) => setEmail(event.target.value)} />
           <input className="w-full border rounded-xl px-3 py-2" type="password" autoComplete="current-password" placeholder="Contraseña" value={password} onChange={(event) => setPassword(event.target.value)} />
           {error && <p className="text-sm text-red-600">{error}</p>}
           <button className="bg-[#0F766E] text-white rounded-full px-4 py-2 text-sm" type="submit">Entrar</button>
