@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { clientIp, cookiePair, loginAllowed, loginFailed, loginSucceeded, readCookie, readSession, sameText, signSession, verifyPassword } from "../server/auth";
-import { readEvents, summarize } from "../server/metrics";
+import { clientIp, cookiePair, loginAllowed, loginFailed, loginSucceeded, readCookie, readSession, sameText, signSession, verifyPassword } from "../server/auth.js";
+import { readEvents, summarize } from "../server/metrics.js";
 
 function configured() {
   return Boolean(process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD_HASH && process.env.ADMIN_SESSION_SECRET);

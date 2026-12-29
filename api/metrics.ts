@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { clientIp } from "../server/auth";
-import { cleanEvent, pushEvent } from "../server/metrics";
+import { clientIp } from "../server/auth.js";
+import { cleanEvent, pushEvent } from "../server/metrics.js";
 
 const hits = new Map<string, { n: number; reset: number }>();
 
