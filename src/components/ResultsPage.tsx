@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { MapPin, AlertTriangle, ArrowLeft, ExternalLink, Info } from 'lucide-react';
 import { PropertyMap } from './PropertyMap.tsx';
 import { cell, differences, radiusCounts, triText, type Classified, type Listing } from '../lib/market.ts';
@@ -13,6 +13,39 @@ interface Props {
 function money(value: number | null | undefined) {
   if (value == null) return '—';
   return `USD ${value.toLocaleString('es-UY')}`;
+}
+
+const SEARCHING = [
+  'Buscando propiedades similares',
+  'Comparando precio, metros y dormitorios',
+  'Armando los grupos',
+];
+
+function Searching() {
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => setStep((current) => (current + 1) % SEARCHING.length), 2400);
+    return () => window.clearInterval(timer);
+  }, []);
+  return (
+    <div className="mb-4 rounded-2xl bg-white border border-[#134E4A]/10 px-4 py-4 shadow-sm" role="status" aria-live="polite">
+      <div className="flex items-center gap-3">
+        <span className="relative flex h-11 w-11 shrink-0 items-center justify-center">
+          <span className="absolute inset-0 rounded-full bg-[#0D9488]/25 motion-safe:animate-ping" />
+          <span className="relative flex h-11 w-11 items-center justify-center rounded-full bg-[#134E4A] text-white">
+            <MapPin className="w-4 h-4" />
+          </span>
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-[#134E4A]">{SEARCHING[step]}</p>
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#F4F6F8]">
+            <div className="h-full w-1/3 rounded-full bg-[#0D9488] motion-safe:animate-[cm-load_1.3s_ease-in-out_infinite]" />
+          </div>
+        </div>
+      </div>
+      <style>{`@keyframes cm-load { 0% { transform: translateX(-120%); } 100% { transform: translateX(340%); } }`}</style>
+    </div>
+  );
 }
 
 const GROUP_LABEL = {
@@ -84,9 +117,7 @@ export function ResultsPage({ data, onBack }: Props) {
       </header>
 
       <main className="max-w-5xl mx-auto px-4 py-6">
-        {data.progress && (
-          <div className="mb-4 rounded-xl bg-[#134E4A] text-white px-4 py-3 text-sm">{data.progress}. Los grupos se actualizan con lo ya leído.</div>
-        )}
+        {data.progress && <Searching />}
 
         <div className="bg-white rounded-2xl shadow-sm overflow-hidden mb-6">
           <div className="md:flex">

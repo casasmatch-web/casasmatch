@@ -44,7 +44,7 @@ export function HeroAnalyzer({ onAnalyzeUrl, analyzing = false }: HeroAnalyzerPr
             disabled={analyzing}
             className="h-14 px-6 bg-[#F97316] hover:bg-[#EA580C] text-white font-medium rounded-xl disabled:opacity-60 transition flex items-center justify-center gap-2 whitespace-nowrap"
           >
-            {analyzing ? 'Leyendo avisos...' : 'Analizar propiedad'} <ArrowRight className="w-4 h-4" />
+            {analyzing ? 'Buscando similitudes...' : 'Analizar propiedad'} <ArrowRight className="w-4 h-4" />
           </button>
         </form>
 
