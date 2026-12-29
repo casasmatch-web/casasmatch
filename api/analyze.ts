@@ -742,6 +742,8 @@ type Market = {
   operation: string | null;
   description: string | null;
   detailOpened: boolean;
+  advertiserName: string | null;
+  advertiserProfile: string | null;
 };
 
 const NEAR: Record<string, { slug: string; name: string; maxPages: number }[]> = {
@@ -819,6 +821,8 @@ function blankMarket(partial: Pick<Market, "id" | "source" | "url" | "title"> & 
     operation: "Venta",
     description: null,
     detailOpened: false,
+    advertiserName: null,
+    advertiserProfile: null,
     ...partial,
   };
 }
@@ -871,6 +875,8 @@ function infoMarket(listing: Record<string, unknown>, forcedUrl?: string): Marke
   const link = forcedUrl || str(listing.link) || "";
   const url = link.startsWith("http") ? link : `https://www.infocasas.com.uy${link.startsWith("/") ? "" : "/"}${link}`;
   const description = str(listing.description)?.slice(0, 700) ?? null;
+  const owner = asRecord(listing.owner);
+  const ownerLink = str(owner?.inmoPropsLink) || str(owner?.inmoLink);
   const item = blankMarket({
     id: listing.id != null ? String(listing.id) : url,
     source: "InfoCasas",
@@ -908,6 +914,8 @@ function infoMarket(listing: Record<string, unknown>, forcedUrl?: string): Marke
     operation: firstName(listing.operation_type) ?? str(listing.operation_type) ?? "Venta",
     description,
     detailOpened: true,
+    advertiserName: str(owner?.name)?.replace(/\s+/g, " ").trim() || null,
+    advertiserProfile: ownerLink ? (ownerLink.startsWith("http") ? ownerLink : `https://www.infocasas.com.uy${ownerLink.startsWith("/") ? "" : "/"}${ownerLink}`) : null,
   });
   if (description) applyText(item, `${item.title}. ${description}`);
   else applyText(item, item.title);
@@ -918,6 +926,9 @@ function marketFromJsonLd(html: string, pageUrl: string): Market | null {
   const parsed = subjectFromJsonLd(html, pageUrl);
   if (!parsed) return null;
   const host = new URL(pageUrl).hostname.toLowerCase();
+  const node = listingNode(jsonLdNodes(html));
+  const seller = asRecord(node?.seller) || asRecord(node?.provider);
+  const sellerName = str(seller?.name);
   const item = blankMarket({
     id: pageUrl,
     source: host.includes("gallito") ? "Gallito" : "Casasweb",
@@ -936,6 +947,8 @@ function marketFromJsonLd(html: string, pageUrl: string): Market | null {
     image: parsed.image,
     description: parsed.description,
     detailOpened: true,
+    advertiserName: sellerName && !/gallito|casasweb|mercadolibre/i.test(sellerName) ? sellerName : null,
+    advertiserProfile: str(seller?.url),
   });
   applyText(item, `${parsed.title}. ${parsed.description || ""}`);
   return item;

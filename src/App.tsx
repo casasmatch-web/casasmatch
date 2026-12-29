@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Header, type ActiveView } from './components/Header.tsx';
 import { HeroAnalyzer } from './components/HeroAnalyzer.tsx';
 import { ResultsPage } from './components/ResultsPage.tsx';
+import { DirectoryPage } from './components/DirectoryPage.tsx';
 import { runSearch, type SearchState } from './lib/runSearch.ts';
 import { Link2, Home, CheckCircle, ChevronDown } from 'lucide-react';
 
@@ -38,6 +39,15 @@ export default function App() {
     { q: '¿El análisis es una tasación oficial?', a: 'No. Si hay al menos 3 avisos comparables, mostramos una mediana. Si no alcanza la muestra, no inventamos un precio.' },
     { q: '¿Por qué hay avisos que no entran en el precio?', a: 'Primero se leen las páginas del barrio. Después se separan en muy similares, útiles y referencias. Solo los muy similares arman la mediana. El resto se puede ver, pero no cambia el número.' },
   ];
+
+  if (activeView === 'directorio') {
+    return (
+      <div className="min-h-screen bg-white">
+        <Header activeView={activeView} onNavigate={setActiveView} onStartAnalyze={() => { setActiveView('home'); setTimeout(() => document.getElementById('analyzer')?.scrollIntoView({ behavior: 'smooth' }), 100); }} />
+        <DirectoryPage />
+      </div>
+    );
+  }
 
   if (activeView === 'resultado' && result) {
     return (

@@ -41,6 +41,8 @@ export type Listing = {
   operation: string | null;
   description: string | null;
   detailOpened: boolean;
+  advertiserName?: string | null;
+  advertiserProfile?: string | null;
   alsoOn?: { source: string; url: string }[];
   possibleDuplicate?: boolean;
 };

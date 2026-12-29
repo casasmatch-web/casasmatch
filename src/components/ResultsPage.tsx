@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { MapPin, AlertTriangle, ArrowLeft, ExternalLink, Info } from 'lucide-react';
 import { PropertyMap } from './PropertyMap.tsx';
 import { cell, differences, radiusCounts, triText, type Classified, type Listing } from '../lib/market.ts';
+import { matchAdvertiser, rememberAdvertiser } from '../lib/directory.ts';
 import type { SearchState } from '../lib/runSearch.ts';
 
 interface Props {
@@ -24,6 +25,10 @@ export function ResultsPage({ data, onBack }: Props) {
   const [group, setGroup] = useState<1 | 2 | 3>(1);
   const [radius, setRadius] = useState<1 | 2 | 3>(1);
   const subject = data.subject;
+  const advertiser = matchAdvertiser(subject.advertiserName);
+  useEffect(() => {
+    rememberAdvertiser(subject.advertiserName, subject.url);
+  }, [subject.advertiserName, subject.url]);
   const counts = useMemo(() => ({
     1: data.items.filter((item) => item.group === 1).length,
     2: data.items.filter((item) => item.group === 2).length,
@@ -94,6 +99,19 @@ export function ResultsPage({ data, onBack }: Props) {
                 {subject.department ? `, ${subject.department}` : ''} · {subject.source}
               </div>
               <h1 className="text-2xl font-bold text-[#134E4A] leading-tight mb-4">{subject.title}</h1>
+              <div className="mb-4 rounded-xl bg-[#F4F6F8] px-3 py-2 text-sm text-gray-600">
+                {subject.advertiserName ? (
+                  <>
+                    <span className="text-gray-400">Anunciante. </span>{subject.advertiserName}
+                    {advertiser.agency && <span> · {advertiser.agency.status === "verificada" ? "está en el directorio" : "está como pendiente en el directorio"}{advertiser.agency.officeDepartment ? `, oficina en ${advertiser.agency.officeDepartment}` : ""}. No modifica el precio.</span>}
+                    {!advertiser.agency && advertiser.index && <span> · coincide con una ficha de InfoCasas sin departamento asignado. No modifica el precio.</span>}
+                    {advertiser.pending && <span> · no está en el directorio. El análisis sigue igual y no se le inventan datos.</span>}
+                    {subject.advertiserProfile && <> · <a className="text-[#F97316]" href={subject.advertiserProfile} target="_blank" rel="noreferrer">perfil</a></>}
+                  </>
+                ) : (
+                  <span>La ficha no trae el nombre del anunciante. El análisis no se frena.</span>
+                )}
+              </div>
               <div className="grid grid-cols-2 gap-4 mb-4">
                 <div>
                   <div className="text-xs text-gray-500">Precio publicado</div>

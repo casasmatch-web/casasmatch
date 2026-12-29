@@ -1,4 +1,4 @@
-export type ActiveView = 'home' | 'results' | 'map' | 'how-it-works' | 'manual';
+export type ActiveView = 'home' | 'results' | 'map' | 'how-it-works' | 'manual' | 'directorio' | 'resultado';
 
 interface HeaderProps {
   activeView: ActiveView;
@@ -37,14 +37,18 @@ export function Header({ onNavigate, onStartAnalyze }: HeaderProps) {
           <button onClick={() => scrollTo('como-funciona')} className="hover:text-[#0F766E]">Cómo funciona</button>
           <button onClick={() => scrollTo('sobre-nosotros')} className="hover:text-[#0F766E]">Sobre nosotros</button>
           <button onClick={() => scrollTo('faq')} className="hover:text-[#0F766E]">Preguntas frecuentes</button>
+          <button onClick={() => onNavigate('directorio')} className="hover:text-[#0F766E]">Directorio</button>
         </nav>
 
-        <button
-          onClick={onStartAnalyze}
-          className="bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-medium px-5 py-2.5 rounded-full transition"
-        >
-          Contacto
-        </button>
+        <div className="flex items-center gap-3">
+          <button onClick={() => onNavigate('directorio')} className="md:hidden text-sm text-[#0F766E]">Directorio</button>
+          <button
+            onClick={onStartAnalyze}
+            className="bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-medium px-5 py-2.5 rounded-full transition"
+          >
+            Contacto
+          </button>
+        </div>
       </div>
     </header>
   );
