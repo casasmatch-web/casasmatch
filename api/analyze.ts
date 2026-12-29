@@ -150,7 +150,7 @@ function streetOf(address: string | null): string | null {
   const first = address.split(",")[0].replace(/\s+/g, " ").trim();
   if (first.length < 4 || first.length > 90) return null;
   if (/^(montevideo|canelones|maldonado|punta del este|ciudad de la costa|uruguay)$/i.test(placeFold(first))) return null;
-  if (!/\d|esq|esquina|ruta|rambla|avenida|av\.|calle|manzana|solar|\bkm\b/i.test(first)) return null;
+  if (!/\d|esq|esquina|\sy\s|ruta|rambla|avenida|av\.|calle|manzana|solar|\bkm\b/i.test(first)) return null;
   return first;
 }
 
@@ -283,9 +283,8 @@ function parseHttps(raw: string): URL {
   }
   if (url.protocol !== "https:") throw new Error("Solo se aceptan links HTTPS.");
   if (url.username || url.password) throw new Error("La URL no puede incluir credenciales.");
-  if (!ALLOWED.has(url.hostname.toLowerCase())) {
-    throw new Error("Ese sitio no tiene adaptador. Se leen publicaciones de InfoCasas, Casas y Más, Gallito, Casasweb y una ficha de casa.mercadolibre.com.uy. No se busca el mercado dentro de Mercado Libre: su API respondió 403.");
-  }
+  if (url.port && url.port !== "443") throw new Error("Solo se aceptan links en el puerto estándar.");
+  if (isIP(url.hostname)) throw new Error("El link tiene que ser un sitio, no una dirección IP.");
   return url;
 }
 
@@ -304,6 +303,9 @@ function assertListing(raw: string): URL {
   }
   if (host === "casa.mercadolibre.com.uy" && !/MLU-?\d+/i.test(path)) {
     throw new Error("El link de Mercado Libre no trae un id MLU. No se lee un listado ni se completa con el título.");
+  }
+  if (!ALLOWED.has(host) && (path === "/" || path === "")) {
+    throw new Error("Pegá el link de una publicación, no de la portada del sitio.");
   }
   return url;
 }
@@ -842,12 +844,17 @@ function jsonLdNodes(html: string): Record<string, unknown>[] {
   for (const match of html.matchAll(re)) {
     try {
       const data = JSON.parse(match[1]) as unknown;
-      const graph = Array.isArray((data as Record<string, unknown>)["@graph"])
-        ? ((data as Record<string, unknown>)["@graph"] as unknown[])
-        : [data];
-      for (const node of graph) {
-        const rec = asRecord(node);
-        if (rec) nodes.push(rec);
+      const pile = Array.isArray(data) ? data : [data];
+      for (const entry of pile) {
+        const rec = asRecord(entry);
+        if (!rec) continue;
+        const graph = Array.isArray(rec["@graph"]) ? rec["@graph"] : null;
+        if (graph) {
+          for (const node of graph) {
+            const item = asRecord(node);
+            if (item) nodes.push(item);
+          }
+        } else nodes.push(rec);
       }
     } catch {
       // ignore broken blocks
@@ -856,8 +863,14 @@ function jsonLdNodes(html: string): Record<string, unknown>[] {
   return nodes;
 }
 
+function nodeTypes(node: Record<string, unknown>): string[] {
+  const value = node["@type"];
+  if (Array.isArray(value)) return value.map((item) => String(item));
+  return value ? [String(value)] : [];
+}
+
 function listingNode(nodes: Record<string, unknown>[]): Record<string, unknown> | null {
-  return nodes.find((node) => node["@type"] === "RealEstateListing") ?? null;
+  return nodes.find((node) => nodeTypes(node).includes("RealEstateListing")) ?? null;
 }
 
 function offerPrice(listing: Record<string, unknown>): { amount: number | null; currency: string | null } {
@@ -1545,11 +1558,105 @@ async function collectDetails(body: RequestBody) {
   return { ok: true, listings: settled.filter((item): item is Market => Boolean(item)).map((item) => { applyCoast(item); return item; }), errors };
 }
 
+const DEPARTMENT_NAMES = ["montevideo", "canelones", "maldonado", "colonia", "san jose", "paysandu", "salto", "rivera", "tacuarembo", "durazno", "florida", "lavalleja", "rocha", "cerro largo", "soriano", "rio negro", "artigas", "flores", "treinta y tres"];
+
+function metaContent(html: string, key: string): string | null {
+  const pattern = new RegExp(`<meta[^>]+(?:property|name)=["']${key}["'][^>]*content=["']([^"']+)["']|<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["']${key}["']`, "i");
+  const match = html.match(pattern);
+  const value = match?.[1] || match?.[2];
+  return value ? value.replace(/&/g, "&").replace(/&#39;/g, "'").trim() : null;
+}
+
+function shortText(html: string): string {
+  const title = html.match(/<title>([^<]+)<\/title>/i)?.[1] || "";
+  const h1 = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1]?.replace(/<[^>]+>/g, " ") || "";
+  return `${title} ${h1} ${metaContent(html, "description") || ""} ${metaContent(html, "og:title") || ""} ${metaContent(html, "og:description") || ""}`.replace(/\s+/g, " ");
+}
+
+function usdIn(text: string): number | null {
+  const match = text.match(/(?:usd|u\$s|us\$|d[oó]lares)\s*\$?\s*(\d{1,3}(?:[.\s]\d{3})+|\d{4,7})|(\d{1,3}(?:\.\d{3})+)\s*(?:usd|u\$s|us\$)/i);
+  const raw = match?.[1] || match?.[2];
+  if (!raw) return null;
+  const amount = Number(raw.replace(/[^\d]/g, ""));
+  return amount >= 8000 && amount <= 20000000 ? amount : null;
+}
+
+function areaIn(text: string): number | null {
+  const match = text.match(/(\d{2,4}(?:[.,]\d+)?)\s*(?:m²|m2|mts2|mt2|metros cuadrados)/i);
+  if (!match) return null;
+  const area = Number(match[1].replace(",", "."));
+  return area >= 15 && area <= 5000 ? area : null;
+}
+
+function departmentIn(text: string): string | null {
+  const folded = placeFold(text);
+  let found: string | null = null;
+  for (const name of DEPARTMENT_NAMES) {
+    const at = folded.indexOf(name);
+    if (at < 0) continue;
+    const before = at === 0 || /[^a-z0-9]/.test(folded[at - 1] || "");
+    const after = at + name.length >= folded.length || /[^a-z0-9]/.test(folded[at + name.length] || "");
+    if (before && after && (!found || name.length > found.length)) found = name;
+  }
+  if (!found) return null;
+  return found.replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function agencyMarket(html: string, pageUrl: string): Market | null {
+  const nodes = jsonLdNodes(html);
+  const node = nodes.find((item) => {
+    const types = nodeTypes(item);
+    return types.some((type) => /RealEstateListing|Apartment|House|SingleFamily|Residence|Product|Offer/i.test(type)) && (item.offers || item.floorSize || item.numberOfBedrooms || asRecord(item.about));
+  }) || nodes.find((item) => item.offers || item.floorSize) || null;
+  const about = asRecord(node?.about) || node;
+  const address = asRecord(about?.address) || asRecord(node?.address);
+  const geo = asRecord(about?.geo) || asRecord(node?.geo);
+  const floor = asRecord(about?.floorSize) || asRecord(node?.floorSize);
+  const offer = node ? offerPrice(node) : { amount: null, currency: null };
+  const text = shortText(html);
+  const seller = asRecord(node?.seller) || asRecord(node?.provider);
+  const name = str(node?.name) || metaContent(html, "og:title") || text.slice(0, 140);
+  const types = node ? nodeTypes(node).concat(nodeTypes(about || {})) : [];
+  const house = types.some((type) => /House|SingleFamily/i.test(type)) || (/\bcasa\b/i.test(name) && !/apart|monoambiente/i.test(name));
+  const price = offer.currency === "UYU" ? null : offer.amount && offer.amount >= 8000 && offer.amount <= 20000000 ? offer.amount : usdIn(text);
+  const departmentName = str(address?.addressRegion) || departmentIn(text);
+  const place = placeInText(departmentName, `${str(address?.addressLocality) || ""} ${name} ${text}`);
+  const neighborhood = place && !BROAD.has(place.slug) ? place.name : str(address?.addressLocality) || place?.name || null;
+  const department = place ? place.department.replace(/\b\w/g, (letter) => letter.toUpperCase()) : departmentName;
+  if (!name) return null;
+  const item = blankMarket({
+    id: pageUrl,
+    source: str(seller?.name) || metaContent(html, "og:site_name") || new URL(pageUrl).hostname.replace(/^www\./, ""),
+    url: pageUrl,
+    title: name.slice(0, 140),
+    price,
+    area: publishedArea(node || {}, floor) ?? areaIn(text),
+    bedrooms: num(about?.numberOfBedrooms) ?? num(node?.numberOfBedrooms) ?? (/monoambiente/i.test(name) ? 0 : num(text.match(/(\d+)\s*dormitorio/i)?.[1])),
+    bathrooms: num(about?.numberOfBathroomsTotal) ?? num(node?.numberOfBathroomsTotal),
+    lat: coord(geo?.latitude),
+    lng: coord(geo?.longitude),
+    neighborhood,
+    department,
+    address: str(address?.streetAddress),
+    propertyType: house ? "Casa" : "Apartamento",
+    operation: /alquiler/i.test(`${pageUrl} ${name}`) && !/venta/i.test(name) ? "Alquiler" : "Venta",
+    image: (node && jsonLdImage(node)) || metaContent(html, "og:image"),
+    description: (str(node?.description) || metaContent(html, "description") || "").slice(0, 400) || null,
+    detailOpened: true,
+    advertiserName: str(seller?.name) || metaContent(html, "og:site_name"),
+    advertiserProfile: pageUrl,
+  });
+  applyText(item, `${item.title}. ${item.description || ""}`);
+  return item;
+}
+
 async function collectSubject(url: string) {
   const html = await follow(assertListing(url));
   const host = new URL(url).hostname.toLowerCase();
+  const known = ALLOWED.has(host);
   let listing: Market | null;
-  if (host.includes("gallito") || host.includes("casasweb")) listing = marketFromJsonLd(html, url);
+  if (!known) listing = agencyMarket(html, url);
+  else if (host.includes("gallito") || host.includes("casasweb")) listing = marketFromJsonLd(html, url);
   else if (host === "casa.mercadolibre.com.uy") listing = mercadoMarket(html, url);
   else {
     const props = pagePropsOf(html);
@@ -1560,7 +1667,11 @@ async function collectSubject(url: string) {
       listing.url = url;
     }
   }
-  if (!listing) throw new Error("No se pudieron leer los datos de la publicación.");
+  if (!listing) throw new Error(known ? "No se pudieron leer los datos de la publicación." : "Se abrió la página, pero no aparece una ficha con precio y metros. Si el sitio pide captcha, no se saltea. Cargá los datos a mano.");
+  if (!known && (!listing.price || !listing.area || !listing.department)) {
+    const missing = [!listing.price ? "el precio en dólares" : null, !listing.area ? "los metros" : null, !listing.department ? "el departamento" : null].filter(Boolean).join(", ");
+    throw new Error(`Se abrió ${host}, pero no se encontró ${missing}. No se inventa. Podés cargarlo a mano.`);
+  }
   const locationNote = applyCoast(listing);
   const neighborhood = slugify(listing.neighborhood || "");
   const department = slugify(listing.department || "");
@@ -1581,12 +1692,14 @@ async function collectSubject(url: string) {
       locationNote,
       listing.source === "Mercado Libre"
         ? "Se leyó esta ficha en la página pública de Mercado Libre. La API oficial de items respondió 403, así que no se buscan otros avisos ahí. Los comparables salen de InfoCasas, Casas y Más, Gallito y Casasweb."
-        : "En Mercado Libre no se busca el mercado: la API oficial respondió 403. Una ficha de casa.mercadolibre.com.uy sí se puede leer.",
+        : known
+          ? "En Mercado Libre no se busca el mercado: la API oficial respondió 403. Una ficha de casa.mercadolibre.com.uy sí se puede leer."
+          : `Se leyó la ficha en ${host}. Los comparables se buscan después en InfoCasas, Casas y Más, Gallito y Casasweb.`,
       "InfoCasas se recorre por páginas. El tope es 20 páginas del barrio (unos 420 avisos) para no dejar colgada la búsqueda.",
       "Casas y Más se lee hasta 2 páginas. Puede repetir avisos de InfoCasas. Si coinciden dirección, precio y superficie, se juntan.",
       "Gallito se pagina con ?pag=, hasta 6 páginas. De ese listado se abren hasta 12 fichas, primero las de precio más cercano.",
       "Casasweb no tiene una segunda página distinta. Se abre una sola lista y hasta 12 fichas.",
-      "Los sitios propios de cada inmobiliaria no se recorren. No hay un adaptador por empresa y varios no permiten extracción. Quedan como fuente pendiente.",
+      "La búsqueda de comparables no recorre el sitio de cada inmobiliaria. Sale de InfoCasas, Casas y Más, Gallito y Casasweb.",
       "Un barrio limítrofe grande entra solo con las páginas indicadas en el plan. No se lee un mercado entero de miles de avisos.",
       "Si una característica no está en la ficha, queda como no informada. No se completa con un no.",
     ].filter((line): line is string => Boolean(line)),

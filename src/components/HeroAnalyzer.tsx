@@ -35,7 +35,7 @@ export function HeroAnalyzer({ onAnalyzeUrl, analyzing = false }: HeroAnalyzerPr
               type="url"
               value={urlInput}
               onChange={(e) => setUrlInput(e.target.value)}
-              placeholder="Link de InfoCasas, Casas y Más, Gallito, Casasweb o Mercado Libre"
+              placeholder="Link de la publicación: un portal o el sitio de la inmobiliaria"
               className="w-full h-14 pl-11 pr-4 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0D9488] focus:border-transparent text-base"
             />
           </div>
