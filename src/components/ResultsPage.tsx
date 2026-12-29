@@ -28,14 +28,19 @@ export function ResultsPage({ data, onBack }: Props) {
   const advertiser = matchAdvertiser(subject.advertiserName);
   const zone = agenciesInZone(subject.department, subject.neighborhood);
   const publishers = useMemo(() => {
-    const map = new Map<string, { name: string; profile: string | null; count: number }>();
+    const map = new Map<string, { name: string; profile: string | null; count: number; urls: string[]; portals: string[] }>();
     for (const item of data.items) {
       const name = item.advertiserName?.trim();
       if (!name) continue;
       const key = name.toLocaleLowerCase('es');
-      const current = map.get(key) || { name, profile: item.advertiserProfile || null, count: 0 };
+      const current = map.get(key) || { name, profile: item.advertiserProfile || null, count: 0, urls: [], portals: [] };
       current.count += 1;
       if (!current.profile && item.advertiserProfile) current.profile = item.advertiserProfile;
+      if (current.urls.length < 3) current.urls.push(item.url);
+      if (!current.portals.includes(item.source)) current.portals.push(item.source);
+      for (const extra of item.alsoOn || []) {
+        if (!current.portals.includes(extra.source)) current.portals.push(extra.source);
+      }
       map.set(key, current);
     }
     return [...map.values()].sort((a, b) => b.count - a.count);
@@ -167,28 +172,55 @@ export function ResultsPage({ data, onBack }: Props) {
         </div>
 
         <div className="bg-white rounded-2xl shadow-sm p-5 mb-6">
-          <h2 className="font-semibold text-[#134E4A] mb-3 flex items-center gap-2"><Info className="w-4 h-4" /> Qué se consultó</h2>
-          <div className="space-y-3">
-            {data.coverage.map((item) => (
-              <div key={`${item.portal}-${item.location}`} className="text-sm text-gray-600 border-b border-gray-100 pb-3 last:border-0">
-                <div className="font-medium text-[#134E4A]">{item.portal} · {item.location}</div>
-                <div>
-                  {item.announced != null ? `El portal anuncia ${item.announced.toLocaleString('es-UY')}. ` : 'El portal no informó un total. '}
-                  Páginas leídas: {item.pagesConsulted}{item.pagesAnnounced ? ` de ${item.pagesAnnounced}` : ''}.
-                  {' '}Encontrados: {item.found}. Fichas abiertas: {item.opened}.
-                </div>
-                {item.pending && <div className="text-amber-700">{item.pending}</div>}
-                {item.errors.map((error) => <div key={error} className="text-red-600">{error}</div>)}
-              </div>
-            ))}
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="font-semibold text-[#134E4A] flex items-center gap-2"><Info className="w-4 h-4" /> Cobertura del mercado inmobiliario</h2>
+              <p className="text-sm text-gray-500 mt-1">{data.report.levelWhy}</p>
+            </div>
+            <span className={`text-xs font-medium px-2 py-1 rounded-full ${data.report.level === 'amplia' ? 'bg-teal-50 text-teal-800' : data.report.level === 'parcial' ? 'bg-amber-50 text-amber-800' : 'bg-gray-100 text-gray-600'}`}>
+              {data.report.level}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4 text-sm">
+            <div><div className="text-lg font-semibold text-[#134E4A]">{data.report.found}</div><div className="text-gray-500">Filas devueltas por los portales</div></div>
+            <div><div className="text-lg font-semibold text-[#134E4A]">{data.report.opened}</div><div className="text-gray-500">Fichas leídas</div></div>
+            <div><div className="text-lg font-semibold text-[#134E4A]">{data.report.unique}</div><div className="text-gray-500">Propiedades únicas</div></div>
+            <div><div className="text-lg font-semibold text-[#134E4A]">{data.report.usedInValuation}</div><div className="text-gray-500">Entran en la mediana</div></div>
           </div>
           <p className="mt-3 text-sm text-gray-600">
+            Comparables de la zona: {data.report.classified}. Anunciantes distintos: {data.report.advertisers}. Verificadas en esta localidad: {data.report.verified}. Pendientes de verificar: {data.report.pendingAdvertisers}.
             Muy similares: {counts[1]}. Útiles: {counts[2]}. Referencias: {counts[3]}. No comparables: {counts[4]}.
-            La estimación usa solo los muy similares. {data.valuation.reason}
           </p>
-          <ul className="mt-3 text-xs text-gray-500 list-disc pl-4 space-y-1">
-            {data.limitations.map((line) => <li key={line}>{line}</li>)}
-          </ul>
+          {data.report.fresh != null && (
+            <p className="mt-2 text-sm text-gray-500">
+              Contra la consulta anterior de esta zona en este navegador: {data.report.fresh} links nuevos y {data.report.missing} que no volvieron a aparecer. No se marcan como dados de baja: la búsqueda tiene tope de páginas.
+            </p>
+          )}
+          <details className="mt-3">
+            <summary className="text-sm text-[#0D9488] cursor-pointer">Ver detalle de búsqueda</summary>
+            <div className="mt-3 space-y-3">
+              {data.report.portals.map((item) => (
+                <div key={item.portal} className="text-sm text-gray-600 border-b border-gray-100 pb-3">
+                  <div className="font-medium text-[#134E4A]">{item.portal} · {item.locations.join(', ')}</div>
+                  <div>
+                    {item.announced.length
+                      ? item.announced.map((row) => `${row.location}: el portal anuncia ${row.total.toLocaleString('es-UY')}`).join('. ') + '. '
+                      : 'El portal no informó un total. '}
+                    Páginas leídas: {item.pagesConsulted}{item.pagesAnnounced ? ` de ${item.pagesAnnounced}` : ''}.
+                    Filas devueltas: {item.found}. URLs distintas: {item.uniqueUrls}. Fichas leídas: {item.opened}.
+                    Con precio o metros incompletos: {item.incomplete}. Anunciantes: {item.advertisers}.
+                  </div>
+                  {item.discarded.map((row) => <div key={row.reason}>No comparables: {row.count}. {row.reason}</div>)}
+                  {item.pending.map((line) => <div key={line} className="text-amber-700">{line}</div>)}
+                  {item.errors.map((error) => <div key={error} className="text-red-600">{error}</div>)}
+                  {item.consultedAt && <div className="text-xs text-gray-400">Consulta: {new Date(item.consultedAt).toLocaleString('es-UY')}</div>}
+                </div>
+              ))}
+            </div>
+            <ul className="mt-3 text-xs text-gray-500 list-disc pl-4 space-y-1">
+              {data.limitations.map((line) => <li key={line}>{line}</li>)}
+            </ul>
+          </details>
         </div>
 
         <div className="bg-white rounded-2xl shadow-sm p-5 mb-6">
@@ -216,6 +248,9 @@ export function ResultsPage({ data, onBack }: Props) {
                     {agency.website && <a className="text-[#0D9488]" href={agency.website} target="_blank" rel="noreferrer">Sitio</a>}
                     {agency.infocasasProfile && <a className="text-[#0D9488]" href={agency.infocasasProfile} target="_blank" rel="noreferrer">InfoCasas</a>}
                     {agency.infocasasListings && <a className="text-[#0D9488]" href={agency.infocasasListings} target="_blank" rel="noreferrer">Avisos</a>}
+                    {publishers.filter((item) => matchAdvertiser(item.name).agency?.id === agency.id).map((item) => (
+                      <span key={item.name}>En lo leído: {item.count} avisos, en {item.portals.join(', ')}. No es el stock completo.</span>
+                    ))}
                   </div>
                 </article>
               ))}
@@ -233,11 +268,12 @@ export function ResultsPage({ data, onBack }: Props) {
             <ul className="text-sm text-gray-600 space-y-1">
               {publishers.slice(0, 12).map((item) => {
                 const match = matchAdvertiser(item.name);
-                const state = match.agency?.status === 'verificada' ? 'verificada' : match.agency || match.index ? 'en el directorio, sin esta localidad' : 'pendiente de verificar';
+                const state = match.agency?.status === 'verificada' ? `verificada el ${match.agency.checkedOn}` : match.agency || match.index ? 'en el directorio, sin esta localidad' : 'pendiente de verificar';
                 return (
                   <li key={item.name}>
-                    {item.name} · {item.count} {item.count === 1 ? 'aviso' : 'avisos'} · {state}
+                    {item.name} · {item.count} {item.count === 1 ? 'aviso' : 'avisos'} en {item.portals.join(', ')} · {state}
                     {item.profile && <> · <a className="text-[#0D9488]" href={item.profile} target="_blank" rel="noreferrer">perfil</a></>}
+                    {item.urls.slice(0, 1).map((url) => <a key={url} className="text-[#0D9488] ml-2" href={url} target="_blank" rel="noreferrer">un aviso</a>)}
                   </li>
                 );
               })}

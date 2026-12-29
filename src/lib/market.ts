@@ -45,6 +45,7 @@ export type Listing = {
   advertiserProfile?: string | null;
   alsoOn?: { source: string; url: string }[];
   possibleDuplicate?: boolean;
+  seenAt?: string | null;
 };
 
 export type Coverage = {
@@ -57,6 +58,7 @@ export type Coverage = {
   opened: number;
   errors: string[];
   pending: string | null;
+  consultedAt?: string | null;
 };
 
 export type Classified = Listing & {

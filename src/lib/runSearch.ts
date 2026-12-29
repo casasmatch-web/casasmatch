@@ -1,4 +1,5 @@
 import { classify, valuate, type Classified, type Coverage, type Listing } from "./market.ts";
+import { marketReport, readSnapshot, writeSnapshot, zoneKey, type MarketReport } from "./coverage.ts";
 
 export type Plan = {
   kind: "casas" | "apartamentos";
@@ -16,6 +17,7 @@ export type SearchState = {
   items: Classified[];
   coverage: Coverage[];
   valuation: ReturnType<typeof valuate>;
+  report: MarketReport;
   progress: string | null;
   limitations: string[];
 };
@@ -46,10 +48,11 @@ async function post(body: unknown): Promise<PageResult & { subject?: Listing; pl
 
 function upsert(listings: Listing[], incoming: Listing[]) {
   for (const item of incoming) {
-    const key = item.url.split("?")[0];
+    const stamped = { ...item, seenAt: item.seenAt || new Date().toISOString() };
+    const key = stamped.url.split("?")[0];
     const index = listings.findIndex((current) => current.url.split("?")[0] === key);
-    if (index === -1) listings.push(item);
-    else if (item.detailOpened) listings[index] = item;
+    if (index === -1) listings.push(stamped);
+    else if (stamped.detailOpened) listings[index] = stamped;
   }
 }
 
@@ -63,7 +66,14 @@ function rank(item: Listing, subject: Listing): number {
 
 function emit(subject: Listing, listings: Listing[], coverage: Coverage[], progress: string | null, limitations: string[]): SearchState {
   const items = classify(subject, listings);
-  return { subject, items, coverage: coverage.map((item) => ({ ...item, errors: [...item.errors] })), valuation: valuate(subject, items), progress, limitations };
+  const valuation = valuate(subject, items);
+  const key = zoneKey(subject);
+  const previousUrls = typeof localStorage === "undefined" ? null : readSnapshot(key);
+  const report = marketReport({ subject, listings, items, coverage, sampleSize: valuation.sampleSize, previousUrls });
+  if (typeof localStorage !== "undefined" && progress == null) {
+    writeSnapshot(key, listings.map((item) => item.url.split("?")[0]));
+  }
+  return { subject, items, coverage: coverage.map((item) => ({ ...item, errors: [...item.errors] })), valuation, report, progress, limitations };
 }
 
 export async function runSearch(url: string, onUpdate: (state: SearchState) => void) {
@@ -108,6 +118,7 @@ async function continueSearch(
     opened: 0,
     errors: [],
     pending: null,
+    consultedAt: new Date().toISOString(),
   };
   coverage.push(primary);
   let lastPage = plan.primaryMaxPages;
@@ -155,6 +166,7 @@ async function continueSearch(
     opened: 0,
     errors: [],
     pending: null,
+    consultedAt: new Date().toISOString(),
   };
   coverage.push(mas);
   for (let page = 1; page <= 2; page += 1) {
@@ -198,6 +210,7 @@ async function continueSearch(
       opened: 0,
       errors: [],
       pending: null,
+      consultedAt: new Date().toISOString(),
     };
     coverage.push(extra);
     const maxPages = Math.min(hood.maxPages || 1, 3);
@@ -238,6 +251,7 @@ async function continueSearch(
       opened: 0,
       errors: [],
       pending: null,
+      consultedAt: new Date().toISOString(),
     };
     coverage.push(gallito);
     for (let page = 1; page <= plan.gallitoMaxPages; page += 1) {
@@ -274,6 +288,7 @@ async function continueSearch(
       opened: 0,
       errors: [],
       pending: "Solo hay una página distinta. El resto de fichas, por encima de 12, no se abre.",
+      consultedAt: new Date().toISOString(),
     };
     coverage.push(casas);
     push(`Casasweb · ${place}`);
