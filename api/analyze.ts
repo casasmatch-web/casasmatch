@@ -166,6 +166,70 @@ function refinePlace(department: string | null, neighborhood: string | null, tex
   return { place: current, note: null };
 }
 
+const PLACE_POINT: Record<string, [number, number, number]> = {
+  pocitos: [-34.908, -56.151, 4], "pocitos-nuevo": [-34.902, -56.145, 3], "punta-carretas": [-34.923, -56.159, 3],
+  buceo: [-34.898, -56.126, 3.5], malvin: [-34.893, -56.1, 3.5], "malvin-norte": [-34.883, -56.108, 3.5],
+  "punta-gorda": [-34.885, -56.08, 3], carrasco: [-34.885, -56.055, 5], "carrasco-norte": [-34.868, -56.06, 5],
+  centro: [-34.906, -56.191, 3], cordon: [-34.901, -56.176, 3], "ciudad-vieja": [-34.907, -56.208, 2.5],
+  "barrio-sur": [-34.912, -56.193, 2.5], palermo: [-34.912, -56.18, 2.5], "parque-rodo": [-34.915, -56.166, 2.5],
+  "parque-batlle": [-34.895, -56.165, 3], "tres-cruces": [-34.894, -56.17, 2.5], "la-blanqueada": [-34.888, -56.155, 3],
+  larranaga: [-34.89, -56.155, 3], aguada: [-34.887, -56.19, 3], prado: [-34.865, -56.2, 4.5],
+  atahualpa: [-34.87, -56.18, 3], reducto: [-34.888, -56.178, 2.5], goes: [-34.88, -56.185, 2.5],
+  "villa-munoz": [-34.89, -56.18, 2.5], "la-figurita": [-34.878, -56.178, 2.5], "brazo-oriental": [-34.872, -56.17, 3],
+  union: [-34.878, -56.14, 3], maronas: [-34.865, -56.13, 4], "la-comercial": [-34.888, -56.172, 2.5],
+  "jacinto-vera": [-34.878, -56.185, 2.5], sayago: [-34.84, -56.21, 4], penarol: [-34.825, -56.2, 4],
+  colon: [-34.8, -56.22, 5], "paso-molino": [-34.86, -56.22, 3], belvedere: [-34.855, -56.225, 3],
+  "nuevo-paris": [-34.845, -56.245, 3.5], "la-teja": [-34.87, -56.23, 3], cerro: [-34.88, -56.26, 5],
+  casabo: [-34.87, -56.3, 4], "punta-rieles": [-34.84, -56.09, 4], "villa-biarritz": [-34.915, -56.15, 2.5],
+  "villa-dolores": [-34.9, -56.16, 2.5], "aires-puros": [-34.855, -56.185, 3.5], "bella-vista": [-34.875, -56.195, 3],
+  bolivar: [-34.87, -56.195, 3], capurro: [-34.875, -56.215, 3], casavalle: [-34.825, -56.17, 4],
+  cerrito: [-34.855, -56.165, 3.5], conciliacion: [-34.87, -56.14, 3], ituzaingo: [-34.855, -56.145, 3],
+  "jardines-del-hipodromo": [-34.845, -56.15, 3.5], lezica: [-34.85, -56.22, 3.5], manga: [-34.82, -56.14, 4],
+  "paso-de-la-arena": [-34.84, -56.28, 5], "perez-castellanos": [-34.885, -56.185, 3], "santiago-vazquez": [-34.79, -56.35, 5],
+  "villa-espanola": [-34.865, -56.16, 3],
+  "ciudad-de-la-costa": [-34.83, -55.95, 16], shangrila: [-34.851, -55.995, 6], lagomar: [-34.845, -55.98, 6],
+  solymar: [-34.835, -55.96, 6], "el-pinar": [-34.805, -55.87, 6], "lomas-de-solymar": [-34.825, -55.96, 6],
+  "parque-de-solymar": [-34.815, -55.95, 6], "colinas-de-solymar": [-34.82, -55.95, 6], "medanos-de-solymar": [-34.81, -55.94, 6],
+  pinamar: [-34.8, -55.9, 6], salinas: [-34.775, -55.85, 6], marindia: [-34.77, -55.83, 6], neptunia: [-34.79, -55.88, 6],
+  "atlantida-sur": [-34.772, -55.76, 6], "atlantida-norte": [-34.76, -55.75, 6],
+  "parque-del-plata-sur": [-34.77, -55.72, 6], "parque-del-plata-norte": [-34.755, -55.71, 6],
+  "las-toscas": [-34.77, -55.7, 6], "la-floresta": [-34.76, -55.68, 6], "costa-azul": [-34.78, -55.68, 6],
+  "barra-de-carrasco": [-34.875, -56.03, 6], "san-jose-de-carrasco": [-34.855, -55.97, 6],
+  "parque-de-carrasco": [-34.86, -56.0, 6], "el-bosque": [-34.84, -55.97, 6],
+  "las-piedras": [-34.726, -56.219, 7], "la-paz": [-34.76, -56.223, 6], pando: [-34.717, -55.958, 7],
+  canelones: [-34.523, -56.278, 10], "santa-lucia": [-34.453, -56.39, 7],
+  "punta-del-este": [-34.95, -54.94, 12], maldonado: [-34.9, -54.95, 10], piriapolis: [-34.87, -55.27, 8],
+  "san-carlos": [-34.79, -54.92, 8], "pan-de-azucar": [-34.78, -55.23, 8], "punta-ballena": [-34.91, -55.04, 6],
+  "la-barra": [-34.91, -54.86, 6], "jose-ignacio": [-34.84, -54.63, 7], manantiales: [-34.9, -54.82, 6],
+  "san-rafael": [-34.94, -54.92, 4], "playa-brava": [-34.947, -54.925, 4], "playa-mansa": [-34.94, -54.94, 5],
+  "aidy-grill": [-34.95, -54.93, 3.5], peninsula: [-34.967, -54.95, 3], "beverly-hills": [-34.93, -54.94, 5],
+  pinares: [-34.92, -54.9, 5], portezuelo: [-34.89, -55.0, 5], "playa-verde": [-34.88, -55.15, 6],
+  "rincon-del-indio": [-34.9, -54.88, 5], "laguna-del-sauce": [-34.85, -55.05, 8], "las-delicias": [-34.91, -54.95, 5],
+  arcobaleno: [-34.91, -54.89, 5], lugano: [-34.92, -54.91, 5], cantegril: [-34.92, -54.96, 5], "ocean-park": [-34.91, -54.9, 5],
+};
+
+const DEPT_BOX: Record<string, [number, number, number, number]> = {
+  montevideo: [-34.98, -34.7, -56.5, -55.95],
+  canelones: [-35.0, -34.15, -56.55, -55.15],
+  maldonado: [-35.1, -34.3, -55.5, -54.2],
+};
+
+function uruguayPoint(lat: number | null, lng: number | null): { lat: number; lng: number } | null {
+  if (lat == null || lng == null || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  const inside = (la: number, ln: number) => la <= -30 && la >= -35.2 && ln <= -53 && ln >= -58.7;
+  if (inside(lat, lng)) return { lat, lng };
+  if (inside(lng, lat)) return { lat: lng, lng: lat };
+  return null;
+}
+
+function pointFits(lat: number, lng: number, department: string | null, slug: string | null): boolean {
+  const box = DEPT_BOX[placeSlug(department || "")];
+  if (box && (lat < box[0] || lat > box[1] || lng < box[2] || lng > box[3])) return false;
+  const pin = slug ? PLACE_POINT[slug] : null;
+  if (!pin) return true;
+  return haversine(lat, lng, pin[0], pin[1]) <= pin[2];
+}
+
 const ALLOWED = new Set([
   "www.infocasas.com.uy",
   "infocasas.com.uy",
@@ -1167,17 +1231,20 @@ function applyText(item: Market, text: string) {
 }
 
 function applyCoast(item: Market): string | null {
-  const department = item.department;
-  if (!isCoastDepartment(department)) {
-    item.street = streetOf(item.address);
-    return null;
-  }
-  const refined = refinePlace(department, item.neighborhood, `${item.title}. ${item.address || ""}`);
+  item.street = streetOf(item.address);
+  const point = uruguayPoint(item.lat, item.lng);
+  item.lat = point?.lat ?? null;
+  item.lng = point?.lng ?? null;
+  if (!isCoastDepartment(item.department)) return null;
+  const refined = refinePlace(item.department, item.neighborhood, `${item.title}. ${item.address || ""}`);
   if (refined.place) {
     item.neighborhood = refined.place.name;
     item.balneario = refined.place.kind === "balneario" ? refined.place.name : null;
   }
-  item.street = streetOf(item.address);
+  if (item.lat != null && item.lng != null && !pointFits(item.lat, item.lng, item.department, refined.place?.slug || lookupPlace(item.department, item.neighborhood)?.slug || null)) {
+    item.lat = null;
+    item.lng = null;
+  }
   return refined.note;
 }
 function facilityNames(listing: Record<string, unknown>): string[] {
