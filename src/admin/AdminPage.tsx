@@ -181,7 +181,7 @@ export function AdminPage() {
           <p>No hay una cuenta conectada. Estos números no existen todavía: clics, impresiones, CTR y posición media quedan vacíos a propósito.</p>
           <p>Search Console: entrá a search.google.com/search-console, agregá https://www.casasmatch.store y verificá el dominio. Después enviá https://www.casasmatch.store/sitemap.xml. Para ver esos datos dentro de este panel haría falta una clave de Google Cloud en el servidor. No la pongas en el frontend ni en GitHub.</p>
           <p>Bing: bing.com/webmasters, agregá el mismo sitio y el mismo sitemap.</p>
-          <p>GA4: {payload.ga4 ? 'hay un ID cargado en el build.' : 'no está cargado. Creá una propiedad, copiá el ID G- y poné VITE_GA_MEASUREMENT_ID en Vercel. Hay que volver a publicar para que el sitio lo tome.'}</p>
+          <p>GA4: el contenedor GTM-PVRQCRT7 está en el sitio público. Las visitas solo llegan a Analytics si dentro de ese contenedor hay una etiqueta de GA4 publicada. El panel no inventa clics ni posiciones.</p>
           <h3 className="font-medium text-[#134E4A]">Páginas de entrada medidas por CasasMatch</h3>
           <Bars rows={report.pages} />
         </section>
