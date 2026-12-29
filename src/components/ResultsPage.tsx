@@ -267,13 +267,6 @@ export function ResultsPage({ data, onBack }: Props) {
           ))}
           {visible.length > 40 && <p className="text-sm text-gray-500">Se muestran 40 de {visible.length}. El resto entra en los conteos y en el mapa.</p>}
         </div>
-
-        {subject.description && (
-          <details className="bg-white rounded-2xl shadow-sm p-5 mt-6 text-sm text-gray-600">
-            <summary className="cursor-pointer font-medium text-[#134E4A]">Texto original de la ficha</summary>
-            <p className="mt-3 whitespace-pre-wrap">{subject.description}</p>
-          </details>
-        )}
       </main>
     </div>
   );
