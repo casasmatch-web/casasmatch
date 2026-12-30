@@ -181,7 +181,7 @@ export function AdminPage() {
           <p>No hay una cuenta conectada. Estos números no existen todavía: clics, impresiones, CTR y posición media quedan vacíos a propósito.</p>
           <p>Search Console: entrá a search.google.com/search-console, agregá https://www.casasmatch.store y verificá el dominio. Después enviá https://www.casasmatch.store/sitemap.xml. Para ver esos datos dentro de este panel haría falta una clave de Google Cloud en el servidor. No la pongas en el frontend ni en GitHub.</p>
           <p>Bing: bing.com/webmasters, agregá el mismo sitio y el mismo sitemap.</p>
-          <p>GA4: el sitio público envía visitas a G-XL4GTCGJEH. También está el contenedor GTM-PVRQCRT7. Si dentro de ese contenedor publicás otra etiqueta de la misma propiedad, cada visita se cuenta dos veces. El panel no inventa clics ni posiciones.</p>
+          <p>GA4: las visitas salen solo del contenedor GTM-PVRQCRT7, que ya tiene la propiedad G-XL4GTCGJEH. No se carga una segunda vez. El panel no inventa clics ni posiciones.</p>
           <h3 className="font-medium text-[#134E4A]">Páginas de entrada medidas por CasasMatch</h3>
           <Bars rows={report.pages} />
         </section>
