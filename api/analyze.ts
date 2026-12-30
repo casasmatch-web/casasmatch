@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { clientIp } from "../server/auth.js";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 
@@ -789,8 +790,43 @@ async function loadInto(
   return { pages, total };
 }
 
+const calls = new Map<string, { n: number; reset: number }>();
+
+function allowedOrigin(origin: string | undefined): boolean {
+  if (!origin) return true;
+  return origin === "https://www.casasmatch.store" || origin === "https://casasmatch.store" || origin.startsWith("http://localhost") || origin.startsWith("http://127.0.0.1");
+}
+
+async function tooMany(ip: string): Promise<boolean> {
+  const now = Date.now();
+  const row = calls.get(ip);
+  if (!row || row.reset < now) calls.set(ip, { n: 1, reset: now + 10 * 60_000 });
+  else if (++row.n > 180) return true;
+  const base = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!base || !token) return false;
+  const key = `cm:analyze:${ip.replace(/[^a-zA-Z0-9:.]/g, "").slice(0, 64) || "unknown"}`;
+  try {
+    const response = await fetch(`${base.replace(/\/$/, "")}/pipeline`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify([["INCR", key], ["EXPIRE", key, "600"]]),
+    });
+    if (!response.ok) return false;
+    const payload = await response.json() as { result?: Array<{ result?: number }> } | Array<{ result?: number }>;
+    const first = Array.isArray(payload) ? payload[0] : payload.result?.[0];
+    const count = Number(first?.result);
+    return Number.isFinite(count) && count > 180;
+  } catch {
+    return false;
+  }
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
+  const origin = typeof req.headers.origin === "string" ? req.headers.origin : undefined;
+  if (!allowedOrigin(origin)) return res.status(403).json({ error: "Origen no permitido" });
+  if (await tooMany(clientIp(req.headers))) return res.status(429).json({ error: "Demasiadas consultas. Esperá unos minutos." });
   const body = (typeof req.body === "string" ? safeJson(req.body) : req.body) || {};
   try {
     if (body.action === "infocasas" || body.action === "casasymas") return res.status(200).json(await collectInfoCasas(body));

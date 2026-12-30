@@ -26,7 +26,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const action = String(req.query.action || "");
   if (req.method === "POST" && action === "login") {
     const ip = clientIp(req.headers);
-    if (!loginAllowed(ip)) return res.status(429).json({ error: "Demasiados intentos. Esperá 15 minutos." });
+    if (!(await loginAllowed(ip))) return res.status(429).json({ error: "Demasiados intentos. Esperá 15 minutos." });
     let body: { email?: string; password?: string } = {};
     try {
       body = typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
@@ -38,10 +38,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const emailOk = sameText(email, (process.env.ADMIN_EMAIL || "").trim().toLowerCase());
     const passwordOk = verifyPassword(password, process.env.ADMIN_PASSWORD_HASH || "");
     if (!emailOk || !passwordOk) {
-      loginFailed(ip);
+      await loginFailed(ip);
       return res.status(401).json({ error: "Correo o contraseña incorrectos." });
     }
-    loginSucceeded(ip);
+    await loginSucceeded(ip);
     const signed = signSession(email, process.env.ADMIN_SESSION_SECRET || "");
     res.setHeader("Set-Cookie", [
       cookiePair("cm_session", signed.token, 12 * 60 * 60, true),
@@ -64,7 +64,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (action === "export") {
     const lines = ["fecha,evento,portal,departamento,localidad,tipo,filas,fisicas,copias,muestra,errores,ms,dispositivo,referencia,pagina"];
     for (const event of stored.events.filter((item) => item.t >= Date.now() - days * 86400000)) {
-      lines.push([new Date(event.t).toISOString(), event.name, event.portal, event.department, event.locality, event.kind, event.found, event.physical, event.copies, event.sample, event.errors, event.ms, event.device, event.ref, event.path].map((value) => `"${String(value ?? "").replace(/"/g, "")}"`).join(","));
+      lines.push([new Date(event.t).toISOString(), event.name, event.portal, event.department, event.locality, event.kind, event.found, event.physical, event.copies, event.sample, event.errors, event.ms, event.device, event.ref, event.path].map((value) => {
+        const text = String(value ?? "").replace(/"/g, "");
+        return `"${/^[=+\-@]/.test(text) ? `'${text}` : text}"`;
+      }).join(","));
     }
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     return res.status(200).send(lines.join("\n"));

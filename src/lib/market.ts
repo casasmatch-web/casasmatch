@@ -1,5 +1,15 @@
 export type Tri = true | false | null;
 
+export function httpsUrl(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value, "https://www.casasmatch.store");
+    return url.protocol === "https:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 export type Listing = {
   id: string;
   source: string;

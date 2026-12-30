@@ -3,27 +3,49 @@ const WINDOW_MS = 15 * 60 * 1e3;
 const MAX_TRIES = 8;
 const attempts = /* @__PURE__ */ new Map();
 function clientIp(headers) {
+  const real = headers["x-real-ip"] || headers["x-vercel-forwarded-for"];
+  const raw = Array.isArray(real) ? real[0] : real;
+  if (raw && String(raw).trim()) return String(raw).split(",")[0].trim();
   const forwarded = headers["x-forwarded-for"];
-  const raw = Array.isArray(forwarded) ? forwarded[0] : forwarded;
-  return (raw || "").split(",")[0]?.trim() || "unknown";
+  const chain = (Array.isArray(forwarded) ? forwarded[0] : forwarded || "").split(",").map((part) => part.trim()).filter(Boolean);
+  return chain[chain.length - 1] || "unknown";
 }
-function loginAllowed(ip) {
+function safeIp(ip) {
+  return ip.replace(/[^a-zA-Z0-9:.]/g, "").slice(0, 64) || "unknown";
+}
+async function redisCommand(command) {
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) return null;
+  const response = await fetch(`${url.replace(/\/$/, "")}/pipeline`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify([command])
+  });
+  if (!response.ok) return null;
+  const payload = await response.json();
+  const row = Array.isArray(payload) ? payload[0] : payload.result?.[0];
+  return row?.result ?? row ?? null;
+}
+async function loginAllowed(ip) {
   const now = Date.now();
   const row = attempts.get(ip);
-  if (!row || row.reset < now)
-    return true;
-  return row.n < MAX_TRIES;
+  if (row && row.reset >= now && row.n >= MAX_TRIES) return false;
+  const count = Number(await redisCommand(["GET", `cm:login:${safeIp(ip)}`]));
+  return !Number.isFinite(count) || count < MAX_TRIES;
 }
-function loginFailed(ip) {
+async function loginFailed(ip) {
   const now = Date.now();
   const row = attempts.get(ip);
-  if (!row || row.reset < now)
-    attempts.set(ip, { n: 1, reset: now + WINDOW_MS });
-  else
-    row.n += 1;
+  if (!row || row.reset < now) attempts.set(ip, { n: 1, reset: now + WINDOW_MS });
+  else row.n += 1;
+  const key = `cm:login:${safeIp(ip)}`;
+  await redisCommand(["INCR", key]);
+  await redisCommand(["EXPIRE", key, "900"]);
 }
-function loginSucceeded(ip) {
+async function loginSucceeded(ip) {
   attempts.delete(ip);
+  await redisCommand(["DEL", `cm:login:${safeIp(ip)}`]);
 }
 function verifyPassword(password, stored) {
   const parts = stored.split("$");

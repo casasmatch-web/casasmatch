@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { MapPin, AlertTriangle, ArrowLeft, ExternalLink, Info } from 'lucide-react';
 import { PropertyMap } from './PropertyMap.tsx';
-import { cell, differences, radiusCounts, triText, type Classified, type Listing } from '../lib/market.ts';
+import { cell, differences, httpsUrl, radiusCounts, triText, type Classified, type Listing } from '../lib/market.ts';
 import { matchAdvertiser } from '../lib/directory.ts';
 import type { SearchState } from '../lib/runSearch.ts';
 
@@ -121,9 +121,9 @@ export function ResultsPage({ data, onBack }: Props) {
 
         <div className="bg-white rounded-2xl shadow-sm overflow-hidden mb-6">
           <div className="md:flex">
-            {subject.image && (
+            {httpsUrl(subject.image) && (
               <div className="md:w-2/5">
-                <img src={subject.image} alt="" className="w-full h-72 md:h-full object-cover" />
+                <img src={httpsUrl(subject.image) || undefined} alt="" className="w-full h-72 md:h-full object-cover" />
               </div>
             )}
             <div className="p-6 md:w-3/5">
@@ -141,7 +141,7 @@ export function ResultsPage({ data, onBack }: Props) {
                     {advertiser.agency && <span> · {advertiser.agency.status === "verificada" ? "está en el directorio" : "está como pendiente en el directorio"}{advertiser.agency.officeDepartment ? `, oficina en ${advertiser.agency.officeDepartment}` : ""}. No modifica el precio.</span>}
                     {!advertiser.agency && advertiser.index && <span> · coincide con una ficha de InfoCasas sin departamento asignado. No modifica el precio.</span>}
                     {advertiser.pending && <span> · no está en el directorio. El análisis sigue igual y no se le inventan datos.</span>}
-                    {subject.advertiserProfile && <> · <a className="text-[#F97316]" href={subject.advertiserProfile} target="_blank" rel="noreferrer">perfil</a></>}
+                    {httpsUrl(subject.advertiserProfile) && <> · <a className="text-[#F97316]" href={httpsUrl(subject.advertiserProfile) || undefined} target="_blank" rel="noreferrer">perfil</a></>}
                   </>
                 ) : (
                   <span>La ficha no trae el nombre del anunciante. El análisis no se frena.</span>
@@ -176,14 +176,16 @@ export function ResultsPage({ data, onBack }: Props) {
                   <span>{data.valuation.reason}</span>
                 </div>
               )}
-              <a href={subject.url} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex items-center gap-1 text-sm text-[#0D9488] hover:underline">
-                Ver publicación original <ExternalLink className="w-3.5 h-3.5" />
-              </a>
+              {httpsUrl(subject.url) && (
+                <a href={httpsUrl(subject.url) || undefined} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex items-center gap-1 text-sm text-[#0D9488] hover:underline">
+                  Ver publicación original <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              )}
               {data.copies.length > 0 && (
                 <p className="mt-3 text-sm text-gray-600">
                   Mismo inmueble analizado, no entra en la mediana:
-                  {data.copies.map((item) => (
-                    <a key={item.url} className="ml-2 text-[#0D9488]" href={item.url} target="_blank" rel="noreferrer">{item.source}</a>
+                  {data.copies.map((item) => httpsUrl(item.url) && (
+                    <a key={item.url} className="ml-2 text-[#0D9488]" href={httpsUrl(item.url) || undefined} target="_blank" rel="noreferrer">{item.source}</a>
                   ))}
                 </p>
               )}
@@ -329,7 +331,7 @@ function Card({ subject, item }: { subject: Listing; item: Classified }) {
   return (
     <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
       <div className="flex">
-        {item.image && <img src={item.image} alt="" className="w-28 h-28 object-cover flex-shrink-0" />}
+        {httpsUrl(item.image) && <img src={httpsUrl(item.image) || undefined} alt="" className="w-28 h-28 object-cover flex-shrink-0" />}
         <div className="p-4 flex-1">
           <div className="flex justify-between gap-3">
             <div>
@@ -344,9 +346,11 @@ function Card({ subject, item }: { subject: Listing; item: Classified }) {
             </div>
             <div className="text-right">
               <div className="font-bold text-[#134E4A]">{money(item.price)}</div>
-              <a href={item.url} target="_blank" rel="noopener noreferrer" className="text-xs text-[#0D9488] hover:underline inline-flex items-center gap-0.5">
-                Ver aviso <ExternalLink className="w-3 h-3" />
-              </a>
+              {httpsUrl(item.url) && (
+                <a href={httpsUrl(item.url) || undefined} target="_blank" rel="noopener noreferrer" className="text-xs text-[#0D9488] hover:underline inline-flex items-center gap-0.5">
+                  Ver aviso <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
             </div>
           </div>
           <p className="text-xs text-gray-500 mt-2">{item.reason}</p>
@@ -357,8 +361,8 @@ function Card({ subject, item }: { subject: Listing; item: Classified }) {
               ))}
             </div>
           )}
-          {item.alsoOn?.map((link) => (
-            <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer" className="block text-xs text-[#0D9488] mt-1">También en {link.source}</a>
+          {item.alsoOn?.map((link) => httpsUrl(link.url) && (
+            <a key={link.url} href={httpsUrl(link.url) || undefined} target="_blank" rel="noopener noreferrer" className="block text-xs text-[#0D9488] mt-1">También en {link.source}</a>
           ))}
         </div>
       </div>

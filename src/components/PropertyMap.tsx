@@ -1,6 +1,7 @@
 import { MapContainer, TileLayer, Marker, Popup, Circle, CircleMarker } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
+import { httpsUrl } from '../lib/market.ts';
 
 delete (L.Icon.Default.prototype as { _getIconUrl?: unknown })._getIconUrl;
 L.Icon.Default.mergeOptions({
@@ -68,18 +69,20 @@ function Bubble({
   kicker: string;
 }) {
   const bits = [money(price), area ? `${area} m²` : null].filter(Boolean).join(' · ');
+  const photo = httpsUrl(image);
+  const link = httpsUrl(url);
   return (
     <div className="w-[210px]">
-      {image ? (
-        <img src={image} alt="" className="w-full h-28 object-cover rounded-lg bg-gray-100" />
+      {photo ? (
+        <img src={photo} alt="" className="w-full h-28 object-cover rounded-lg bg-gray-100" />
       ) : (
         <div className="w-full h-16 rounded-lg bg-gray-100 text-xs text-gray-400 flex items-center justify-center">Sin foto</div>
       )}
       <div className="mt-2 text-[11px] text-[#0D9488]">{kicker}{source ? ` · ${source}` : ''}</div>
       <div className="text-sm font-semibold text-[#134E4A] leading-snug">{title}</div>
       {bits && <div className="text-xs text-gray-600 mt-1">{bits}</div>}
-      {url && (
-        <a href={url} target="_blank" rel="noopener noreferrer" className="inline-block mt-2 text-xs font-medium text-[#F97316]">
+      {link && (
+        <a href={link} target="_blank" rel="noopener noreferrer" className="inline-block mt-2 text-xs font-medium text-[#F97316]">
           Abrir aviso
         </a>
       )}
