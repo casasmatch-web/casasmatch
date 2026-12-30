@@ -62,9 +62,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const stored = await readEvents();
   const report = summarize(stored.events, days);
   if (action === "export") {
-    const lines = ["fecha,evento,portal,departamento,localidad,tipo,filas,fisicas,copias,muestra,errores,ms,dispositivo,referencia,pagina"];
+    const lines = ["fecha,evento,portal,departamento,localidad,tipo,inmobiliaria,filas,fisicas,copias,muestra,errores,ms,dispositivo,referencia,pagina"];
     for (const event of stored.events.filter((item) => item.t >= Date.now() - days * 86400000)) {
-      lines.push([new Date(event.t).toISOString(), event.name, event.portal, event.department, event.locality, event.kind, event.found, event.physical, event.copies, event.sample, event.errors, event.ms, event.device, event.ref, event.path].map((value) => {
+      lines.push([new Date(event.t).toISOString(), event.name, event.portal, event.department, event.locality, event.kind, event.advertiser, event.found, event.physical, event.copies, event.sample, event.errors, event.ms, event.device, event.ref, event.path].map((value) => {
         const text = String(value ?? "").replace(/"/g, "");
         return `"${/^[=+\-@]/.test(text) ? `'${text}` : text}"`;
       }).join(","));

@@ -54,5 +54,6 @@ export function trackResult(state: SearchState, ms: number, failed = false) {
     sample: state.valuation.sampleSize,
     errors: consulted.reduce((sum, item) => sum + item.errors.length, 0),
     ms,
+    advertiser: state.subject.advertiserName,
   });
 }

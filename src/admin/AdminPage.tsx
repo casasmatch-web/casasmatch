@@ -12,6 +12,7 @@ type Report = {
   physical: number;
   samples: number;
   copies: number;
+  agencies: { label: string; total: number }[];
   daily: { day: string; visits: number; analyses: number }[];
   ai: { label: string; total: number }[];
   incidents: { t: number; name: string; portal?: string | null }[];
@@ -52,7 +53,7 @@ export function AdminPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [days, setDays] = useState(30);
-  const [tab, setTab] = useState<'resumen' | 'analisis' | 'seo' | 'geo' | 'salud'>('resumen');
+  const [tab, setTab] = useState<'resumen' | 'analisis' | 'inmobiliarias' | 'seo' | 'geo' | 'salud'>('resumen');
 
   const load = async (period = days) => {
     const response = await fetch(`/api/admin?action=summary&days=${period}`, { credentials: 'include' });
@@ -144,7 +145,7 @@ export function AdminPage() {
       </div>
       {!payload.storage && <p className="text-sm text-amber-800 bg-amber-50 rounded-xl p-3 mb-4">{payload.storageReason}</p>}
       <div className="flex gap-2 mb-4 text-sm flex-wrap">
-        {(['resumen', 'analisis', 'seo', 'geo', 'salud'] as const).map((item) => (
+        {(['resumen', 'analisis', 'inmobiliarias', 'seo', 'geo', 'salud'] as const).map((item) => (
           <button key={item} className={`px-3 py-1 rounded-full ${tab === item ? 'bg-[#F97316] text-white' : 'bg-white'}`} onClick={() => setTab(item)}>{item}</button>
         ))}
       </div>
@@ -175,12 +176,17 @@ export function AdminPage() {
           </div>
         </section>
       )}
+      {tab === 'inmobiliarias' && (
+        <section className="bg-white rounded-2xl p-4">
+          <h2 className="font-semibold text-[#134E4A] mb-1">Inmobiliarias que la gente analizó</h2>
+          <p className="text-sm text-gray-500 mb-3">Cada análisis terminado cuenta una vez, con el nombre que trae la ficha. No se guarda el link. Los análisis anteriores a este cambio no tienen nombre.</p>
+          <Bars rows={report.agencies || []} />
+        </section>
+      )}
       {tab === 'seo' && (
         <section className="bg-white rounded-2xl p-4 text-sm text-gray-700 space-y-3">
           <h2 className="font-semibold text-[#134E4A]">Search Console, Bing y Analytics</h2>
-          <p>No hay una cuenta conectada. Estos números no existen todavía: clics, impresiones, CTR y posición media quedan vacíos a propósito.</p>
-          <p>Search Console: entrá a search.google.com/search-console, agregá https://www.casasmatch.store y verificá el dominio. Después enviá https://www.casasmatch.store/sitemap.xml. Para ver esos datos dentro de este panel haría falta una clave de Google Cloud en el servidor. No la pongas en el frontend ni en GitHub.</p>
-          <p>Bing: bing.com/webmasters, agregá el mismo sitio y el mismo sitemap.</p>
+          <p>Para mejorar el sitio falta una sola fuente: qué búsquedas de Google traen gente. Eso no está en Analytics. Está en Search Console. La etiqueta de verificación ya está en la portada. Entrá a search.google.com/search-console, agregá https://www.casasmatch.store, elegí la etiqueta HTML y enviá https://www.casasmatch.store/sitemap.xml. No uses el método de DNS: ese falló. Bing se agrega en bing.com/webmasters con el mismo sitemap.</p>
           <p>GA4: las visitas salen solo del contenedor GTM-PVRQCRT7, que ya tiene la propiedad G-XL4GTCGJEH. No se carga una segunda vez. El panel no inventa clics ni posiciones.</p>
           <h3 className="font-medium text-[#134E4A]">Páginas de entrada medidas por CasasMatch</h3>
           <Bars rows={report.pages} />

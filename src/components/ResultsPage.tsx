@@ -48,6 +48,14 @@ function Searching() {
   );
 }
 
+function sameName(left?: string | null, right?: string | null) {
+  const fold = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const a = fold(left || '');
+  const b = fold(right || '');
+  if (a.length < 4 || b.length < 4) return false;
+  return a === b || (a.length >= 8 && b.includes(a)) || (b.length >= 8 && a.includes(b));
+}
+
 const GROUP_LABEL = {
   1: 'Muy similares',
   2: 'Útiles',
@@ -87,6 +95,13 @@ export function ResultsPage({ data, onBack }: Props) {
       area: item.area,
       source: item.source,
     }));
+  const ownListings = subject.advertiserName
+    ? data.items.filter((item) => item.group !== 4 && sameName(item.advertiserName, subject.advertiserName)).length
+    : 0;
+  const otherListings = data.items.filter((item) => item.group !== 4).length - ownListings;
+  const gap = subject.price && data.valuation.estimatedUsd
+    ? Math.round(((subject.price - data.valuation.estimatedUsd) / data.valuation.estimatedUsd) * 100)
+    : null;
   const columns = [subject, ...data.items.filter((item) => item.group === 1).slice(0, 3)];
   const rows: { label: string; key: keyof Listing }[] = [
     { label: 'Precio', key: 'price' },
@@ -147,6 +162,19 @@ export function ResultsPage({ data, onBack }: Props) {
                   <span>La ficha no trae el nombre del anunciante. El análisis no se frena.</span>
                 )}
               </div>
+              {subject.advertiserName && (
+                <div className="mb-4 rounded-xl border border-[#0D9488]/20 px-3 py-2 text-sm text-gray-700">
+                  <p className="font-medium text-[#134E4A]">Datos de esta búsqueda para {subject.advertiserName}</p>
+                  <p className="mt-1">
+                    {ownListings === 0
+                      ? `Ningún otro aviso leído es de ${subject.advertiserName}. ${otherListings} son de otras inmobiliarias.`
+                      : `${ownListings} aviso${ownListings === 1 ? '' : 's'} leído${ownListings === 1 ? '' : 's'} ${ownListings === 1 ? 'es' : 'son'} de ${subject.advertiserName}. ${otherListings} ${otherListings === 1 ? 'es de otra' : 'son de otras'}.`}
+                  </p>
+                  {data.valuation.available && gap != null && (
+                    <p>{gap === 0 ? 'El precio publicado coincide con la mediana de muy similares.' : `El precio publicado queda ${Math.abs(gap)}% ${gap > 0 ? 'por encima' : 'por debajo'} de la mediana de muy similares.`}</p>
+                  )}
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-4 mb-4">
                 <div>
                   <div className="text-xs text-gray-500">Precio publicado</div>

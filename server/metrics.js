@@ -26,7 +26,8 @@ function cleanEvent(input) {
     copies: num(raw.copies),
     sample: num(raw.sample),
     ms: num(raw.ms),
-    errors: num(raw.errors)
+    errors: num(raw.errors),
+    advertiser: text(raw.advertiser, 80)
   };
 }
 function dayKey(t) {
@@ -45,7 +46,7 @@ function summarize(events, days) {
         continue;
       map.set(value, (map.get(value) || 0) + 1);
     }
-    return [...map.entries()].map(([label, total]) => ({ label, total })).sort((a, b) => b.total - a.total).slice(0, 12);
+    return [...map.entries()].map(([label, total]) => ({ label, total })).sort((a, b) => b.total - a.total).slice(0, 20);
   };
   const started = count("analysis_start");
   const done = count("analysis_done");
@@ -93,6 +94,7 @@ function summarize(events, days) {
     physical: windowEvents.filter((event) => event.name === "analysis_done").reduce((sum, event) => sum + (event.physical || 0), 0),
     samples: windowEvents.filter((event) => event.name === "analysis_done").reduce((sum, event) => sum + (event.sample || 0), 0),
     copies: windowEvents.filter((event) => event.name === "analysis_done").reduce((sum, event) => sum + (event.copies || 0), 0),
+    agencies: tally(windowEvents.filter((event) => event.name === "analysis_done").map((event) => event.advertiser)).slice(0, 20),
     daily: [...dailyMap.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([day, row]) => ({ day, ...row })),
     ai: tally(windowEvents.map((event) => event.ref).filter((host) => Boolean(host && AI_HOSTS.some((name) => host === name || host.endsWith(`.${name}`))))),
     incidents: windowEvents.filter((event) => event.name === "extract_fail" || event.name === "analysis_fail").slice(-20).reverse()
