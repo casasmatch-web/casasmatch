@@ -1832,7 +1832,7 @@ async function collectSubject(url: string) {
       department,
       neighborhood: neighborhood || null,
       adjacent: NEAR[neighborhood] || [],
-      primaryMaxPages: 20,
+      primaryMaxPages: 8,
       gallitoMaxPages: 6,
       detailCap: 12,
       rent: Boolean(listing.operation && /alquiler/i.test(listing.operation)),
@@ -1845,7 +1845,7 @@ async function collectSubject(url: string) {
         : known
           ? "En Mercado Libre no se busca el mercado: la API oficial respondió 403. Una ficha de casa.mercadolibre.com.uy sí se puede leer."
           : `Se leyó la ficha en ${host}. Los comparables se buscan después en InfoCasas, Casas y Más, Gallito y Casasweb.`,
-      "InfoCasas se recorre por páginas. El tope es 20 páginas del barrio (unos 420 avisos) para no dejar colgada la búsqueda.",
+      "InfoCasas se recorre por páginas. El tope es 8 páginas del barrio para que Gallito y Casasweb entren en la misma búsqueda.",
       "Casas y Más se lee hasta 2 páginas. Puede repetir avisos de InfoCasas. Si coinciden dirección, precio y superficie, se juntan.",
       "Gallito se pagina con ?pag=, hasta 6 páginas. De ese listado se abren hasta 12 fichas, primero las de precio más cercano.",
       "Casasweb no tiene una segunda página distinta. Se abre una sola lista y hasta 12 fichas.",

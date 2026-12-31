@@ -66,6 +66,7 @@ export function ResultsPage({ data, onBack }: Props) {
   const [group, setGroup] = useState<1 | 2 | 3 | null>(null);
   const [radius, setRadius] = useState<1 | 2 | 3>(1);
   const [page, setPage] = useState(1);
+  const [source, setSource] = useState<string | null>(null);
   const [priceMin, setPriceMin] = useState('');
   const [priceMax, setPriceMax] = useState('');
   const [appliedMin, setAppliedMin] = useState<number | null>(null);
@@ -79,8 +80,10 @@ export function ResultsPage({ data, onBack }: Props) {
     4: data.items.filter((item) => item.group === 4).length,
   }), [data.items]);
   const selected: 1 | 2 | 3 = group ?? (counts[1] ? 1 : counts[2] ? 2 : 3);
+  const sources = [...new Set(data.items.filter((item) => item.group === selected).map((item) => item.source))].sort();
   const visible = data.items
     .filter((item) => item.group === selected)
+    .filter((item) => !source || item.source === source || item.alsoOn?.some((link) => link.source === source))
     .filter((item) => appliedMin == null || (item.price != null && item.price >= appliedMin))
     .filter((item) => appliedMax == null || (item.price != null && item.price <= appliedMax))
     .sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
@@ -310,11 +313,21 @@ export function ResultsPage({ data, onBack }: Props) {
 
         <div className="flex gap-2 mb-3 overflow-x-auto">
           {([1, 2, 3] as const).map((id) => (
-            <button key={id} onClick={() => { setGroup(id); setPage(1); }} className={`px-4 py-2 rounded-full text-sm whitespace-nowrap ${selected === id ? 'bg-[#0D9488] text-white' : 'bg-white text-[#134E4A]'}`}>
+            <button key={id} onClick={() => { setGroup(id); setPage(1); setSource(null); }} className={`px-4 py-2 rounded-full text-sm whitespace-nowrap ${selected === id ? 'bg-[#0D9488] text-white' : 'bg-white text-[#134E4A]'}`}>
               {GROUP_LABEL[id]} ({counts[id]})
             </button>
           ))}
         </div>
+        {sources.length > 1 && (
+          <div className="flex gap-2 mb-3 overflow-x-auto">
+            <button onClick={() => { setSource(null); setPage(1); }} className={`px-3 py-1.5 rounded-full text-xs whitespace-nowrap ${!source ? 'bg-[#134E4A] text-white' : 'bg-white text-gray-600'}`}>Todos</button>
+            {sources.map((name) => (
+              <button key={name} onClick={() => { setSource(name); setPage(1); }} className={`px-3 py-1.5 rounded-full text-xs whitespace-nowrap ${source === name ? 'bg-[#134E4A] text-white' : 'bg-white text-gray-600'}`}>
+                {name}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2 mb-4">
           <span className="text-sm text-gray-500">Precio</span>
           <input
