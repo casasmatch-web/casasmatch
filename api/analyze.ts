@@ -1745,10 +1745,12 @@ function agencyMarket(html: string, pageUrl: string): Market | null {
   const kindLabel = details.tipo || "";
   const house = /casa/i.test(kindLabel) || types.some((type) => /House|SingleFamily/i.test(type)) || (!kindLabel && /\bcasa\b/i.test(name) && !/apart|monoambiente/i.test(name));
   const featureBlob = Object.entries(features).map(([label, value]) => `${label} ${value}`).join(". ");
+  const bodyText = decodeBasic(html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ");
   const priceText = `${details.precio || ""} ${h2} ${featureBlob} ${html.match(/class="price"[^>]*>[^<]{0,40}/i)?.[0] || ""}`;
-  const price = offer.currency === "UYU" ? null : offer.amount && offer.amount >= 8000 && offer.amount <= 20000000 ? offer.amount : usdIn(priceText) || usdIn(text);
+  const salePrice = usdIn((bodyText.match(/venta\s+(?:usd|u\$s|u\/\$s|us\$)\s*\$?\s*[\d.,]+/i) || [])[0] || "");
+  const price = offer.currency === "UYU" ? null : offer.amount && offer.amount >= 8000 && offer.amount <= 20000000 ? offer.amount : salePrice || usdIn(priceText) || usdIn(text);
   const copy = `${features.barrio || ""} ${str(address?.addressLocality) || ""} ${name} ${text}`;
-  const located = placeFromCopy(copy);
+  const located = placeFromCopy(copy) || placeFromCopy(bodyText.slice(0, 2500));
   const departmentName = str(address?.addressRegion) || (located ? located.department.replace(/\b\w/g, (letter) => letter.toUpperCase()) : departmentIn(copy));
   const department = departmentName;
   const barrio = barrioLabel(features.barrio || null, department);
@@ -1756,7 +1758,6 @@ function agencyMarket(html: string, pageUrl: string): Market | null {
   const neighborhood = knownBarrio?.name || barrio || (located && !BROAD.has(located.slug) ? located.name : located?.name || null);
   if (!name) return null;
   const siteTitle = decodeBasic(html.match(/<title>([^<]+)<\/title>/i)?.[1] || "").replace(/\s+/g, " ").trim();
-  const bodyText = decodeBasic(html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ");
   const item = blankMarket({
     id: pageUrl,
     source: str(seller?.name) || metaContent(html, "og:site_name") || siteTitle || new URL(pageUrl).hostname.replace(/^www\./, ""),
