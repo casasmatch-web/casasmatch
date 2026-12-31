@@ -1769,7 +1769,7 @@ function agencyMarket(html: string, pageUrl: string): Market | null {
     price,
     area: publishedArea(node || {}, floor) ?? areaFromFeatures(features) ?? areaIn(details.tamano || details.superficie || "") ?? areaIn(text) ?? areaIn(bodyText),
     bedrooms: num(about?.numberOfBedrooms) ?? num(node?.numberOfBedrooms) ?? num(details.dormitorios) ?? num(features.dormitorios) ?? (/monoambiente/i.test(name) ? 0 : num(text.match(/(\d+)\s*dormitorio/i)?.[1])),
-    bathrooms: num(about?.numberOfBathroomsTotal) ?? num(node?.numberOfBathroomsTotal) ?? num(details.banos) ?? num(features.banos) ?? num(text.match(/(\d+)\s*ba[nñ]os?/i)?.[1]),
+    bathrooms: num(about?.numberOfBathroomsTotal) ?? num(node?.numberOfBathroomsTotal) ?? num(details.banos) ?? num(features.banos) ?? num((text + " " + bodyText).match(/(\d+)\s*ba[nñ]os?/i)?.[1]),
     lat: coord(geo?.latitude),
     lng: coord(geo?.longitude),
     neighborhood,
