@@ -1684,7 +1684,7 @@ function placeFromCopy(text: string): Place | null {
     let best: Place | null = null;
     for (const dept of depts) {
       const found = placeInText(dept, source);
-      if (found && (!best || (BROAD.has(best.slug) && !BROAD.has(found.slug)))) best = found;
+      if (found && (!best || (best.kind === "ciudad" && found.kind !== "ciudad") || (BROAD.has(best.slug) && !BROAD.has(found.slug)))) best = found;
     }
     return best;
   };
