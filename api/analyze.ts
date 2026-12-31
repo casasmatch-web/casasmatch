@@ -1802,9 +1802,12 @@ async function collectSubject(url: string) {
     }
   }
   if (!listing) throw new Error(known ? "No se pudieron leer los datos de la publicación." : "Se abrió la página, pero no aparece una ficha con precio y metros. Si el sitio pide captcha, no se saltea. Cargá los datos a mano.");
-  if (!known && (!listing.price || !listing.area || !listing.department)) {
-    const missing = [!listing.price ? "el precio en dólares" : null, !listing.area ? "los metros" : null, !listing.department ? "el departamento" : null].filter(Boolean).join(", ");
+  if (!known && (!listing.price || !listing.department)) {
+    const missing = [!listing.price ? "el precio en dólares" : null, !listing.department ? "el departamento" : null].filter(Boolean).join(", ");
     throw new Error(`Se abrió ${host}, pero no se encontró ${missing}. No se inventa. Podés cargarlo a mano.`);
+  }
+  if (!known && !listing.area) {
+    listing.area = null;
   }
   const locationNote = applyCoast(listing);
   const neighborhood = slugify(listing.neighborhood || "");
@@ -1823,6 +1826,7 @@ async function collectSubject(url: string) {
       rent: Boolean(listing.operation && /alquiler/i.test(listing.operation)),
     },
     limitations: [
+      !listing.area ? "La ficha no publica metros. Se muestran precio, lugar, dormitorios y baños. Sin superficie no se calcula mediana de USD por m²." : null,
       locationNote,
       listing.source === "Mercado Libre"
         ? "Se leyó esta ficha en la página pública de Mercado Libre. La API oficial de items respondió 403, así que no se buscan otros avisos ahí. Los comparables salen de InfoCasas, Casas y Más, Gallito y Casasweb."
