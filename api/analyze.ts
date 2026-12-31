@@ -1704,6 +1704,15 @@ function barrioLabel(raw: string | null, department: string | null): string | nu
 }
 
 function departmentIn(text: string): string | null {
+  const labeled = text.match(/departamento\s*[:\-]?\s*([a-záéíóúñ\s]{4,20})/i);
+  if (labeled) {
+    const named = departmentNameOf(labeled[1]);
+    if (named) return named;
+  }
+  return departmentNameOf(text);
+}
+
+function departmentNameOf(text: string): string | null {
   const folded = placeFold(text);
   let found: string | null = null;
   for (const name of DEPARTMENT_NAMES) {
