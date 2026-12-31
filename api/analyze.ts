@@ -76,7 +76,7 @@ const COAST_PLACES: Place[] = [
   { slug: "playa-brava", name: "Playa Brava", department: "maldonado", kind: "balneario" },
   { slug: "playa-mansa", name: "Playa Mansa", department: "maldonado", kind: "balneario" },
   { slug: "aidy-grill", name: "Aidy Grill", department: "maldonado", kind: "balneario" },
-  { slug: "peninsula", name: "Península", department: "maldonado", kind: "balneario" },
+  { slug: "peninsula", name: "Península", department: "maldonado", kind: "balneario", aliases: ["casco viejo", "casco"] },
   { slug: "beverly-hills", name: "Beverly Hills", department: "maldonado", kind: "balneario" },
   { slug: "pinares", name: "Pinares", department: "maldonado", kind: "balneario" },
   { slug: "portezuelo", name: "Portezuelo", department: "maldonado", kind: "balneario" },
@@ -1616,7 +1616,7 @@ function shortText(html: string): string {
 }
 
 function usdIn(text: string): number | null {
-  const match = text.match(/(?:usd|u\$s|us\$|d[oó]lares)\s*\$?\s*(\d{1,3}(?:[.,\s]\d{3})+|\d{4,7})|(\d{1,3}(?:[.,]\d{3})+)\s*(?:usd|u\$s|us\$)/i);
+  const match = text.match(/(?:usd|u\$s|u\/\$s|us\$|d[oó]lares)\s*\$?\s*(\d{1,3}(?:[.,\s]\d{3})+|\d{4,7})|(\d{1,3}(?:[.,]\d{3})+)\s*(?:usd|u\$s|u\/\$s|us\$)/i);
   const raw = match?.[1] || match?.[2];
   if (!raw) return null;
   const amount = Number(raw.replace(/[^\d]/g, ""));
@@ -1624,10 +1624,18 @@ function usdIn(text: string): number | null {
 }
 
 function areaIn(text: string): number | null {
-  const match = text.match(/(\d{2,4}(?:[.,]\d+)?)\s*(?:m²|m2|mts2|mt2|metros cuadrados)/i);
-  if (!match) return null;
-  const area = Number(match[1].replace(",", "."));
-  return area >= 15 && area <= 5000 ? area : null;
+  const patterns = [
+    /(\d{2,4}(?:[.,]\d+)?)\s*m\s*(?:²|2)/i,
+    /(\d{2,4}(?:[.,]\d+)?)\s*(?:mts2|mt2|metros cuadrados)/i,
+    /(?:m2|m²|sup\.?\s*propia|superficie|propios m2|total m2)\s*[:\s]*(\d{2,4})/i,
+  ];
+  for (const pattern of patterns) {
+    const match = text.match(pattern);
+    if (!match) continue;
+    const area = Number((match[1] || match[2] || "").replace(",", "."));
+    if (area >= 15 && area <= 5000) return area;
+  }
+  return null;
 }
 
 function decodeBasic(value: string): string {
