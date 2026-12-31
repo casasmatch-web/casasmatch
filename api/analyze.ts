@@ -1750,7 +1750,7 @@ function agencyMarket(html: string, pageUrl: string): Market | null {
   const salePrice = usdIn((bodyText.match(/venta\s+(?:usd|u\$s|u\/\$s|us\$)\s*\$?\s*[\d.,]+/i) || [])[0] || "");
   const price = offer.currency === "UYU" ? null : offer.amount && offer.amount >= 8000 && offer.amount <= 20000000 ? offer.amount : salePrice || usdIn(priceText) || usdIn(text);
   const copy = `${features.barrio || ""} ${str(address?.addressLocality) || ""} ${name} ${text}`;
-  const located = placeFromCopy(copy) || placeFromCopy(bodyText.slice(0, 2500));
+  const located = placeFromCopy(copy) || placeFromCopy(bodyText.slice(0, 6000));
   const departmentName = str(address?.addressRegion) || (located ? located.department.replace(/\b\w/g, (letter) => letter.toUpperCase()) : departmentIn(copy));
   const department = departmentName;
   const barrio = barrioLabel(features.barrio || null, department);
