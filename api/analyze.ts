@@ -128,6 +128,7 @@ function placeInText(department: string | null, text: string): Place | null {
   const folded = placeFold(text);
   let best: Place | null = null;
   let bestLength = 0;
+  let bestAt = Infinity;
   for (const item of ALIASES) {
     if (item.place.department !== dept) continue;
     if (item.key.length < 6 && !item.key.includes(" ")) continue;
@@ -138,9 +139,11 @@ function placeInText(department: string | null, text: string): Place | null {
     if (!before || !after) continue;
     const specific = !BROAD.has(item.place.slug);
     const bestSpecific = best ? !BROAD.has(best.slug) : false;
-    if (!best || (best.kind === "ciudad" && item.place.kind !== "ciudad") || (specific && !bestSpecific) || (specific === bestSpecific && item.key.length > bestLength)) {
+    const earlier = at < bestAt;
+    if (!best || (best.kind === "ciudad" && item.place.kind !== "ciudad") || (specific && !bestSpecific) || (specific === bestSpecific && earlier)) {
       best = item.place;
       bestLength = item.key.length;
+      bestAt = at;
     }
   }
   return best;
