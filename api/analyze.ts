@@ -1756,13 +1756,14 @@ function agencyMarket(html: string, pageUrl: string): Market | null {
   const neighborhood = knownBarrio?.name || barrio || (located && !BROAD.has(located.slug) ? located.name : located?.name || null);
   if (!name) return null;
   const siteTitle = decodeBasic(html.match(/<title>([^<]+)<\/title>/i)?.[1] || "").replace(/\s+/g, " ").trim();
+  const bodyText = decodeBasic(html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ");
   const item = blankMarket({
     id: pageUrl,
     source: str(seller?.name) || metaContent(html, "og:site_name") || siteTitle || new URL(pageUrl).hostname.replace(/^www\./, ""),
     url: pageUrl,
     title: name.slice(0, 140),
     price,
-    area: publishedArea(node || {}, floor) ?? areaFromFeatures(features) ?? areaIn(details.tamano || details.superficie || "") ?? areaIn(text),
+    area: publishedArea(node || {}, floor) ?? areaFromFeatures(features) ?? areaIn(details.tamano || details.superficie || "") ?? areaIn(text) ?? areaIn(bodyText),
     bedrooms: num(about?.numberOfBedrooms) ?? num(node?.numberOfBedrooms) ?? num(details.dormitorios) ?? num(features.dormitorios) ?? (/monoambiente/i.test(name) ? 0 : num(text.match(/(\d+)\s*dormitorio/i)?.[1])),
     bathrooms: num(about?.numberOfBathroomsTotal) ?? num(node?.numberOfBathroomsTotal) ?? num(details.banos) ?? num(features.banos),
     lat: coord(geo?.latitude),
