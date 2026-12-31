@@ -1287,8 +1287,14 @@ function applyCoast(item: Market): string | null {
   if (!isCoastDepartment(item.department)) return null;
   const refined = refinePlace(item.department, item.neighborhood, `${item.title}. ${item.address || ""}`);
   if (refined.place) {
-    item.neighborhood = refined.place.name;
-    item.balneario = refined.place.kind === "balneario" ? refined.place.name : null;
+    const keepNamedBarrio = BROAD.has(refined.place.slug)
+      && Boolean(item.neighborhood)
+      && placeFold(item.neighborhood || "") !== placeFold(refined.place.name)
+      && !lookupPlace(item.department, item.neighborhood);
+    if (!keepNamedBarrio) {
+      item.neighborhood = refined.place.name;
+      item.balneario = refined.place.kind === "balneario" ? refined.place.name : null;
+    }
   }
   if (item.lat != null && item.lng != null && !pointFits(item.lat, item.lng, item.department, refined.place?.slug || lookupPlace(item.department, item.neighborhood)?.slug || null)) {
     item.lat = null;
@@ -1610,7 +1616,7 @@ function shortText(html: string): string {
 }
 
 function usdIn(text: string): number | null {
-  const match = text.match(/(?:usd|u\$s|us\$|d[oó]lares)\s*\$?\s*(\d{1,3}(?:[.\s]\d{3})+|\d{4,7})|(\d{1,3}(?:\.\d{3})+)\s*(?:usd|u\$s|us\$)/i);
+  const match = text.match(/(?:usd|u\$s|us\$|d[oó]lares)\s*\$?\s*(\d{1,3}(?:[.,\s]\d{3})+|\d{4,7})|(\d{1,3}(?:[.,]\d{3})+)\s*(?:usd|u\$s|us\$)/i);
   const raw = match?.[1] || match?.[2];
   if (!raw) return null;
   const amount = Number(raw.replace(/[^\d]/g, ""));
@@ -1624,6 +1630,35 @@ function areaIn(text: string): number | null {
   return area >= 15 && area <= 5000 ? area : null;
 }
 
+function decodeBasic(value: string): string {
+  return value
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
+    .replace(/&ntilde;/gi, "ñ")
+    .replace(/&aacute;/gi, "á")
+    .replace(/&eacute;/gi, "é")
+    .replace(/&iacute;/gi, "í")
+    .replace(/&oacute;/gi, "ó")
+    .replace(/&uacute;/gi, "ú");
+}
+
+function featureList(html: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const match of html.matchAll(/<li[^>]*>\s*([^<]{2,48}?)\s*:\s*(?:<[^>]*>\s*)*([^<]{1,80})/gi)) {
+    const label = placeFold(decodeBasic(match[1])).replace(/\s+/g, " ").trim();
+    const value = decodeBasic(match[2]).replace(/\s+/g, " ").trim();
+    if (label && value && value.length < 80 && !out[label]) out[label] = value;
+  }
+  return out;
+}
+
+function headingText(html: string, tag: string): string {
+  return [...html.matchAll(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, "gi"))]
+    .map((match) => decodeBasic(match[1].replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .join(" ");
+}
 function detailValues(html: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const match of html.matchAll(/<(?:strong|b)>([^<]{2,40})<\/(?:strong|b)>\s*<span[^>]*>([\s\S]*?)<\/span>/gi)) {
@@ -1635,15 +1670,26 @@ function detailValues(html: string): Record<string, string> {
 }
 
 function placeFromCopy(text: string): Place | null {
+  const explicit = departmentIn(text);
+  const depts = explicit && isCoastDepartment(explicit) ? [placeSlug(explicit)] : ["maldonado", "canelones", "montevideo"];
   const pick = (source: string) => {
     let best: Place | null = null;
-    for (const dept of ["maldonado", "canelones", "montevideo"]) {
+    for (const dept of depts) {
       const found = placeInText(dept, source);
       if (found && (!best || (BROAD.has(best.slug) && !BROAD.has(found.slug)))) best = found;
     }
     return best;
   };
   return pick(text.replace(/vista[^.!]{0,90}/gi, " ")) || pick(text);
+}
+
+function barrioLabel(raw: string | null, department: string | null): string | null {
+  if (!raw) return null;
+  const dept = placeFold(department || "");
+  const folded = placeFold(raw).replace(/\s+/g, " ").trim();
+  const name = dept && folded.endsWith(` ${dept}`) ? folded.slice(0, folded.length - dept.length).trim() : folded;
+  if (!name || name === dept || name.length < 3) return null;
+  return name.replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 function departmentIn(text: string): string | null {
@@ -1660,6 +1706,15 @@ function departmentIn(text: string): string | null {
   return found.replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
+function areaFromFeatures(features: Record<string, string>): number | null {
+  for (const [label, value] of Object.entries(features)) {
+    if (!/m2|superficie|sup\.?\s*propia|metros/.test(label)) continue;
+    const area = areaIn(`${value} m2`);
+    if (area) return area;
+  }
+  return null;
+}
+
 function agencyMarket(html: string, pageUrl: string): Market | null {
   const nodes = jsonLdNodes(html);
   const node = nodes.find((item) => {
@@ -1673,28 +1728,35 @@ function agencyMarket(html: string, pageUrl: string): Market | null {
   const offer = node ? offerPrice(node) : { amount: null, currency: null };
   const text = shortText(html);
   const details = detailValues(html);
+  const features = featureList(html);
+  const h1 = headingText(html, "h1");
+  const h2 = headingText(html, "h2");
   const seller = asRecord(node?.seller) || asRecord(node?.provider);
-  const name = str(node?.name) || metaContent(html, "og:title") || text.slice(0, 140);
+  const name = (str(node?.name) || metaContent(html, "og:title") || h1 || text.slice(0, 140)).replace(/\s+-\s*$/, "").trim();
   const types = node ? nodeTypes(node).concat(nodeTypes(about || {})) : [];
   const kindLabel = details.tipo || "";
   const house = /casa/i.test(kindLabel) || types.some((type) => /House|SingleFamily/i.test(type)) || (!kindLabel && /\bcasa\b/i.test(name) && !/apart|monoambiente/i.test(name));
-  const priceText = `${details.precio || ""} ${html.match(/class="price"[^>]*>[^<]{0,40}/i)?.[0] || ""}`;
+  const featureBlob = Object.entries(features).map(([label, value]) => `${label} ${value}`).join(". ");
+  const priceText = `${details.precio || ""} ${h2} ${featureBlob} ${html.match(/class="price"[^>]*>[^<]{0,40}/i)?.[0] || ""}`;
   const price = offer.currency === "UYU" ? null : offer.amount && offer.amount >= 8000 && offer.amount <= 20000000 ? offer.amount : usdIn(priceText) || usdIn(text);
-  const copy = `${str(address?.addressLocality) || ""} ${name} ${text}`;
+  const copy = `${features.barrio || ""} ${str(address?.addressLocality) || ""} ${name} ${text}`;
   const located = placeFromCopy(copy);
   const departmentName = str(address?.addressRegion) || (located ? located.department.replace(/\b\w/g, (letter) => letter.toUpperCase()) : departmentIn(copy));
-  const neighborhood = located && !BROAD.has(located.slug) ? located.name : str(address?.addressLocality) || located?.name || null;
   const department = departmentName;
+  const barrio = barrioLabel(features.barrio || null, department);
+  const knownBarrio = barrio ? lookupPlace(department, barrio) : null;
+  const neighborhood = knownBarrio?.name || barrio || (located && !BROAD.has(located.slug) ? located.name : located?.name || null);
   if (!name) return null;
+  const siteTitle = decodeBasic(html.match(/<title>([^<]+)<\/title>/i)?.[1] || "").replace(/\s+/g, " ").trim();
   const item = blankMarket({
     id: pageUrl,
-    source: str(seller?.name) || metaContent(html, "og:site_name") || new URL(pageUrl).hostname.replace(/^www\./, ""),
+    source: str(seller?.name) || metaContent(html, "og:site_name") || siteTitle || new URL(pageUrl).hostname.replace(/^www\./, ""),
     url: pageUrl,
     title: name.slice(0, 140),
     price,
-    area: publishedArea(node || {}, floor) ?? areaIn(details.tamano || details.superficie || "") ?? areaIn(text),
-    bedrooms: num(about?.numberOfBedrooms) ?? num(node?.numberOfBedrooms) ?? num(details.dormitorios) ?? (/monoambiente/i.test(name) ? 0 : num(text.match(/(\d+)\s*dormitorio/i)?.[1])),
-    bathrooms: num(about?.numberOfBathroomsTotal) ?? num(node?.numberOfBathroomsTotal) ?? num(details.banos),
+    area: publishedArea(node || {}, floor) ?? areaFromFeatures(features) ?? areaIn(details.tamano || details.superficie || "") ?? areaIn(text),
+    bedrooms: num(about?.numberOfBedrooms) ?? num(node?.numberOfBedrooms) ?? num(details.dormitorios) ?? num(features.dormitorios) ?? (/monoambiente/i.test(name) ? 0 : num(text.match(/(\d+)\s*dormitorio/i)?.[1])),
+    bathrooms: num(about?.numberOfBathroomsTotal) ?? num(node?.numberOfBathroomsTotal) ?? num(details.banos) ?? num(features.banos),
     lat: coord(geo?.latitude),
     lng: coord(geo?.longitude),
     neighborhood,
@@ -1705,7 +1767,7 @@ function agencyMarket(html: string, pageUrl: string): Market | null {
     image: (node && jsonLdImage(node)) || metaContent(html, "og:image"),
     description: (str(node?.description) || metaContent(html, "description") || "").slice(0, 400) || null,
     detailOpened: true,
-    advertiserName: str(seller?.name) || metaContent(html, "og:site_name"),
+    advertiserName: str(seller?.name) || metaContent(html, "og:site_name") || siteTitle || null,
     advertiserProfile: pageUrl,
   });
   applyText(item, `${item.title}. ${item.description || ""}`);
@@ -1767,4 +1829,3 @@ async function collectSubject(url: string) {
     ].filter((line): line is string => Boolean(line)),
   };
 }
-
