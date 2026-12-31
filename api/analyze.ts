@@ -138,7 +138,7 @@ function placeInText(department: string | null, text: string): Place | null {
     if (!before || !after) continue;
     const specific = !BROAD.has(item.place.slug);
     const bestSpecific = best ? !BROAD.has(best.slug) : false;
-    if (!best || (specific && !bestSpecific) || (specific === bestSpecific && item.key.length > bestLength)) {
+    if (!best || (best.kind === "ciudad" && item.place.kind !== "ciudad") || (specific && !bestSpecific) || (specific === bestSpecific && item.key.length > bestLength)) {
       best = item.place;
       bestLength = item.key.length;
     }
