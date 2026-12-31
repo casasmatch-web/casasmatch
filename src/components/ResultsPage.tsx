@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { MapPin, AlertTriangle, ArrowLeft, ExternalLink, Info } from 'lucide-react';
+import { MapPin, AlertTriangle, ArrowLeft, ExternalLink, Info, Search } from 'lucide-react';
 import { PropertyMap } from './PropertyMap.tsx';
 import { cell, differences, httpsUrl, radiusCounts, triText, type Classified, type Listing } from '../lib/market.ts';
 import { matchAdvertiser } from '../lib/directory.ts';
@@ -65,6 +65,11 @@ const GROUP_LABEL = {
 export function ResultsPage({ data, onBack }: Props) {
   const [group, setGroup] = useState<1 | 2 | 3 | null>(null);
   const [radius, setRadius] = useState<1 | 2 | 3>(1);
+  const [page, setPage] = useState(1);
+  const [priceMin, setPriceMin] = useState('');
+  const [priceMax, setPriceMax] = useState('');
+  const [appliedMin, setAppliedMin] = useState<number | null>(null);
+  const [appliedMax, setAppliedMax] = useState<number | null>(null);
   const subject = data.subject;
   const advertiser = matchAdvertiser(subject.advertiserName);
   const counts = useMemo(() => ({
@@ -76,7 +81,12 @@ export function ResultsPage({ data, onBack }: Props) {
   const selected: 1 | 2 | 3 = group ?? (counts[1] ? 1 : counts[2] ? 2 : 3);
   const visible = data.items
     .filter((item) => item.group === selected)
+    .filter((item) => appliedMin == null || (item.price != null && item.price >= appliedMin))
+    .filter((item) => appliedMax == null || (item.price != null && item.price <= appliedMax))
     .sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
+  const pageSize = 20;
+  const pages = Math.max(1, Math.ceil(visible.length / pageSize));
+  const pageItems = visible.slice((page - 1) * pageSize, page * pageSize);
   const radii = radiusCounts(subject, data.items);
   const center = subject.lat != null && subject.lng != null ? [subject.lat, subject.lng] as [number, number] : null;
   const located = data.items.filter((item) => item.group !== 4 && item.lat != null && item.lng != null && Math.abs(item.lat) > 30);
@@ -298,12 +308,49 @@ export function ResultsPage({ data, onBack }: Props) {
           subjectArea={subject.area}
         />
 
-        <div className="flex gap-2 mb-4 overflow-x-auto">
+        <div className="flex gap-2 mb-3 overflow-x-auto">
           {([1, 2, 3] as const).map((id) => (
-            <button key={id} onClick={() => setGroup(id)} className={`px-4 py-2 rounded-full text-sm whitespace-nowrap ${selected === id ? 'bg-[#0D9488] text-white' : 'bg-white text-[#134E4A]'}`}>
+            <button key={id} onClick={() => { setGroup(id); setPage(1); }} className={`px-4 py-2 rounded-full text-sm whitespace-nowrap ${selected === id ? 'bg-[#0D9488] text-white' : 'bg-white text-[#134E4A]'}`}>
               {GROUP_LABEL[id]} ({counts[id]})
             </button>
           ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 mb-4">
+          <span className="text-sm text-gray-500">Precio</span>
+          <input
+            inputMode="numeric"
+            value={priceMin}
+            onChange={(event) => setPriceMin(event.target.value.replace(/[^\d]/g, ''))}
+            placeholder={subject.price ? String(Math.max(0, subject.price - 30000)) : 'desde'}
+            className="h-9 w-28 border border-gray-200 rounded-lg px-2 text-sm"
+          />
+          <span className="text-gray-400">–</span>
+          <input
+            inputMode="numeric"
+            value={priceMax}
+            onChange={(event) => setPriceMax(event.target.value.replace(/[^\d]/g, ''))}
+            placeholder={subject.price ? String(subject.price + 100000) : 'hasta'}
+            className="h-9 w-28 border border-gray-200 rounded-lg px-2 text-sm"
+          />
+          <button
+            onClick={() => {
+              setAppliedMin(priceMin ? Number(priceMin) : null);
+              setAppliedMax(priceMax ? Number(priceMax) : null);
+              setPage(1);
+            }}
+            className="h-9 px-3 rounded-lg bg-[#134E4A] text-white flex items-center gap-1 text-sm"
+            aria-label="Filtrar por precio"
+          >
+            <Search className="w-4 h-4" />
+          </button>
+          {(appliedMin != null || appliedMax != null) && (
+            <button
+              onClick={() => { setPriceMin(''); setPriceMax(''); setAppliedMin(null); setAppliedMax(null); setPage(1); }}
+              className="text-sm text-gray-500 underline"
+            >
+              Quitar
+            </button>
+          )}
         </div>
 
         {selected === 1 && columns.length > 1 && (
@@ -344,10 +391,16 @@ export function ResultsPage({ data, onBack }: Props) {
                 : 'En este grupo no hay avisos. Las más cercanas están en otra pestaña.'}
             </div>
           )}
-          {visible.slice(0, 40).map((item) => (
+          {pageItems.map((item) => (
             <Card key={item.url} subject={subject} item={item} />
           ))}
-          {visible.length > 40 && <p className="text-sm text-gray-500">Se muestran 40 de {visible.length}. El resto entra en los conteos y en el mapa.</p>}
+          {pages > 1 && (
+            <div className="flex items-center justify-center gap-2 pt-2">
+              <button disabled={page === 1} onClick={() => setPage(page - 1)} className="px-3 py-1.5 rounded-lg bg-white text-sm text-[#134E4A] disabled:opacity-40">Anterior</button>
+              <span className="text-sm text-gray-500">Página {page} de {pages}</span>
+              <button disabled={page === pages} onClick={() => setPage(page + 1)} className="px-3 py-1.5 rounded-lg bg-white text-sm text-[#134E4A] disabled:opacity-40">Siguiente</button>
+            </div>
+          )}
         </div>
       </main>
     </div>
